@@ -44,6 +44,7 @@ struct MenuContentView: View {
     @State private var showSettings = false
     @State private var isRefreshing = false
     @State private var updater = UpdateChecker.shared
+    @State private var language = LanguageSettings.shared
     @State private var isOtherCollapsed = true
     @State private var isStoppedCollapsed = true
     /// Measured height of the port list content. Drives the ScrollView's frame height explicitly,
@@ -74,6 +75,10 @@ struct MenuContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showSettings)
+        .onChange(of: language.effectiveLanguage) { _, _ in
+            monitor.lastKillReport = nil
+            updater.error = nil
+        }
     }
 
     @ViewBuilder
@@ -88,7 +93,7 @@ struct MenuContentView: View {
                             .foregroundStyle(.primary)
                             .contentTransition(.numericText())
                             .animation(.easeInOut(duration: 0.2), value: monitor.portCount)
-                        Text(monitor.portCount == 1 ? "open port" : "open ports")
+                        Text(L10n.text(monitor.portCount == 1 ? "main.openPort.one" : "main.openPort.other"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -110,7 +115,9 @@ struct MenuContentView: View {
                                     )
                             )
                         if let date = monitor.lastScanDate {
-                            Text(isRefreshing ? "Scanning…" : "Updated \(date.formatted(.dateTime.hour().minute().second()))")
+                            Text(isRefreshing
+                                 ? L10n.text("main.scanning")
+                                 : L10n.text("main.updated", ["time": L10n.timeString(date)]))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                                 .monospacedDigit()
@@ -135,7 +142,7 @@ struct MenuContentView: View {
                 }
                 .buttonStyle(.borderless)
                 .disabled(isRefreshing)
-                .help("Refresh now")
+                .help(L10n.text("main.refreshHelp"))
             }
             .padding(.horizontal, 14)
             .padding(.top, 14)
@@ -164,10 +171,10 @@ struct MenuContentView: View {
                                 .foregroundStyle(.green)
                         }
                         VStack(spacing: 3) {
-                            Text("All clear")
+                            Text(L10n.text("main.empty.title"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
-                            Text("No TCP ports currently open.")
+                            Text(L10n.text("main.empty.subtitle"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
@@ -219,7 +226,7 @@ struct MenuContentView: View {
 
             // Footer — Settings / version / Quit.
             HStack(spacing: 0) {
-                FooterButton(icon: "gearshape", label: "Settings") {
+                FooterButton(icon: "gearshape", label: L10n.text("common.settings")) {
                     showSettings.toggle()
                 }
                 Spacer()
@@ -229,7 +236,7 @@ struct MenuContentView: View {
                         .foregroundStyle(.tertiary)
                 }
                 Spacer()
-                FooterButton(icon: "power", label: "Quit", tint: .red.opacity(0.85)) {
+                FooterButton(icon: "power", label: L10n.text("common.quit"), tint: .red.opacity(0.85)) {
                     NSApplication.shared.terminate(nil)
                 }
             }
@@ -253,7 +260,7 @@ struct MenuContentView: View {
                     .foregroundStyle(.blue)
                     .font(.system(size: 13))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Update available")
+                    Text(L10n.text("update.available"))
                         .font(.system(size: 11, weight: .semibold))
                     Text("v\(version)")
                         .font(.system(size: 10, design: .monospaced))
@@ -268,7 +275,7 @@ struct MenuContentView: View {
                     Button {
                         Task { await updater.performUpdate() }
                     } label: {
-                        Text("Update")
+                        Text(L10n.text("update.action"))
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -364,10 +371,10 @@ struct MenuContentView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 17, height: 17)
-                        .help("Docker container")
+                        .help(L10n.text("common.dockerContainer"))
                 }
 
-                Text(group.projectName)
+                Text(L10n.projectName(group.projectName))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(isOther ? .secondary : .primary)
 
@@ -390,7 +397,7 @@ struct MenuContentView: View {
                             icon: "power.circle.fill",
                             color: .red.opacity(0.85),
                             size: .system(size: 16),
-                            help: "Stop all processes in \(group.projectName) (snapshots saved for restart)"
+                            help: L10n.text("main.stopProjectHelp", ["project": L10n.projectName(group.projectName)])
                         ) {
                             Task { await monitor.stopProject(group) }
                         }
@@ -445,13 +452,13 @@ struct MenuContentView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "trash")
                             .font(.system(size: 9))
-                        Text("Clear")
+                        Text(L10n.text("common.clear"))
                             .font(.system(size: 10))
                     }
                     .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.borderless)
-                .help("Forget all recently stopped snapshots")
+                .help(L10n.text("main.clearHistoryHelp"))
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -482,10 +489,10 @@ struct MenuContentView: View {
                         .scaledToFit()
                         .frame(width: 17, height: 17)
                         .opacity(0.7)
-                        .help("Docker container")
+                        .help(L10n.text("common.dockerContainer"))
                 }
 
-                Text(group.projectName)
+                Text(L10n.projectName(group.projectName))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
 
@@ -507,7 +514,10 @@ struct MenuContentView: View {
                         icon: "play.circle.fill",
                         color: .green.opacity(0.95),
                         size: .system(size: 16),
-                        help: "Restart all \(group.snapshots.count) process\(group.snapshots.count == 1 ? "" : "es") in \(group.projectName)"
+                        help: L10n.text(
+                            group.snapshots.count == 1 ? "main.restartProjectHelp.one" : "main.restartProjectHelp.other",
+                            ["count": "\(group.snapshots.count)", "project": L10n.projectName(group.projectName)]
+                        )
                     ) {
                         let key = group.projectKey
                         Task { await monitor.startProject(projectKey: key) }
@@ -728,7 +738,7 @@ struct StoppedRowView: View {
                     .foregroundStyle(.green)
             }
             .buttonStyle(.borderless)
-            .help("Launch: \(snap.commandSummary)\nin \(snap.shortCwd)")
+            .help(L10n.text("stopped.launchHelp", ["command": snap.commandSummary, "cwd": snap.shortCwd]))
 
             Button(action: onForget) {
                 Image(systemName: "xmark")
@@ -737,7 +747,7 @@ struct StoppedRowView: View {
                     .frame(width: 14, height: 14)
             }
             .buttonStyle(.borderless)
-            .help("Forget this snapshot")
+            .help(L10n.text("stopped.forgetHelp"))
         }
     }
 }
@@ -767,7 +777,7 @@ enum StoppedRowStyle {
         HStack(spacing: 3) {
             Image(systemName: icon)
                 .font(.system(size: 9))
-            Text(label.uppercased())
+            Text(L10n.roleName(label).uppercased())
                 .font(.system(size: 9, weight: .bold))
                 .tracking(0.3)
         }

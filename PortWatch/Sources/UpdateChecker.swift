@@ -62,7 +62,7 @@ final class UpdateChecker {
             let (data, response) = try await URLSession.shared.data(for: request)
 
             guard let http = response as? HTTPURLResponse else {
-                error = "Invalid response"
+                error = L10n.text("update.error.invalidResponse")
                 return
             }
 
@@ -74,13 +74,13 @@ final class UpdateChecker {
             }
 
             guard http.statusCode == 200 else {
-                error = "GitHub API error (HTTP \(http.statusCode))"
+                error = L10n.text("update.error.githubHTTP", ["status": "\(http.statusCode)"])
                 return
             }
 
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let tagName = json["tag_name"] as? String else {
-                error = "Failed to parse release info"
+                error = L10n.text("update.error.parseRelease")
                 return
             }
 
@@ -94,7 +94,7 @@ final class UpdateChecker {
                 updateAvailable = false
             }
         } catch {
-            self.error = "Network error: \(error.localizedDescription)"
+            self.error = L10n.text("update.error.network", ["detail": error.localizedDescription])
         }
     }
 
@@ -115,7 +115,7 @@ final class UpdateChecker {
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let assets = json["assets"] as? [[String: Any]] else {
-                error = "Failed to parse release assets"
+                error = L10n.text("update.error.parseAssets")
                 return
             }
 
@@ -123,7 +123,7 @@ final class UpdateChecker {
             guard let zipAsset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".zip") == true }),
                   let downloadURLString = zipAsset["browser_download_url"] as? String,
                   let downloadURL = URL(string: downloadURLString) else {
-                error = "No .zip file found in release"
+                error = L10n.text("update.error.noZip")
                 return
             }
 
@@ -145,7 +145,7 @@ final class UpdateChecker {
             unzipProcess.waitUntilExit()
 
             guard unzipProcess.terminationStatus == 0 else {
-                error = "Failed to unzip update"
+                error = L10n.text("update.error.unzipFailed")
                 return
             }
             downloadProgress = 0.8
@@ -153,7 +153,7 @@ final class UpdateChecker {
             // 4. Find the .app in the extracted files
             let contents = try FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil)
             guard let newAppURL = contents.first(where: { $0.lastPathComponent.hasSuffix(".app") }) else {
-                error = "No .app found in update archive"
+                error = L10n.text("update.error.noApp")
                 return
             }
 
@@ -205,7 +205,7 @@ final class UpdateChecker {
             NSApplication.shared.terminate(nil)
 
         } catch {
-            self.error = "Update failed: \(error.localizedDescription)"
+            self.error = L10n.text("update.error.updateFailed", ["detail": error.localizedDescription])
         }
     }
 

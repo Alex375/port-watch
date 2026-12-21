@@ -16,10 +16,18 @@ final class NotificationManager: Sendable {
     /// Send a notification for a newly detected port.
     func notifyNewPort(port: UInt16, processName: String, projectName: String) {
         let content = UNMutableNotificationContent()
-        content.title = "New port detected"
-        content.body = ":\(port) — \(processName)"
+        content.title = L10n.text("notification.newPort.title")
         if projectName != "Other" {
-            content.body += " (\(projectName))"
+            content.body = L10n.text("notification.newPort.bodyWithProject", [
+                "port": "\(port)",
+                "process": processName,
+                "project": projectName,
+            ])
+        } else {
+            content.body = L10n.text("notification.newPort.body", [
+                "port": "\(port)",
+                "process": processName,
+            ])
         }
         content.sound = .default
 
@@ -34,8 +42,8 @@ final class NotificationManager: Sendable {
     /// Send a notification for a port conflict (multiple PIDs on same port).
     func notifyPortConflict(port: UInt16, processNames: [String]) {
         let content = UNMutableNotificationContent()
-        content.title = "Port conflict on :\(port)"
-        content.body = "Multiple processes listening: \(processNames.joined(separator: ", "))"
+        content.title = L10n.text("notification.conflict.title", ["port": "\(port)"])
+        content.body = L10n.text("notification.conflict.body", ["processes": processNames.joined(separator: ", ")])
         content.sound = .default
 
         let request = UNNotificationRequest(
