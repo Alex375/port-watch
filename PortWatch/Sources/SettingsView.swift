@@ -158,12 +158,12 @@ struct SettingsView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
 
-            keywordRow(label: L10n.roleName("Front"), icon: "globe", color: Color(nsColor: .systemBlue), keywords: $settings.frontKeywords)
-            keywordRow(label: L10n.roleName("Back"), icon: "server.rack", color: Color(nsColor: .systemIndigo), keywords: $settings.backKeywords)
-            keywordRow(label: L10n.text("settings.dbFolders"), icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbKeywords)
-            keywordRow(label: L10n.text("settings.dbProcesses"), icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbProcessNames)
-            keywordRow(label: L10n.roleName("MCP"), icon: "cpu", color: Color(nsColor: .systemPurple), keywords: $settings.mcpKeywords)
-            keywordRow(label: L10n.roleName("Claude"), icon: "ClaudeLogo", color: Color(red: 204/255, green: 124/255, blue: 94/255), keywords: $settings.claudeKeywords)
+            keywordRow(id: "front", label: L10n.roleName("Front"), icon: "globe", color: Color(nsColor: .systemBlue), keywords: $settings.frontKeywords)
+            keywordRow(id: "back", label: L10n.roleName("Back"), icon: "server.rack", color: Color(nsColor: .systemIndigo), keywords: $settings.backKeywords)
+            keywordRow(id: "dbFolders", label: L10n.text("settings.dbFolders"), icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbKeywords)
+            keywordRow(id: "dbProcesses", label: L10n.text("settings.dbProcesses"), icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbProcessNames)
+            keywordRow(id: "mcp", label: L10n.roleName("MCP"), icon: "cpu", color: Color(nsColor: .systemPurple), keywords: $settings.mcpKeywords)
+            keywordRow(id: "claude", label: L10n.roleName("Claude"), icon: "ClaudeLogo", color: Color(red: 204/255, green: 124/255, blue: 94/255), keywords: $settings.claudeKeywords)
         }
     }
 
@@ -177,6 +177,7 @@ struct SettingsView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             keywordRow(
+                id: "ignored",
                 label: L10n.text("settings.ignoreLabel"),
                 icon: "eye.slash",
                 color: .gray,
@@ -701,6 +702,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func keywordRow(
+        id: String,
         label: String,
         icon: String,
         color: Color,
@@ -724,7 +726,7 @@ struct SettingsView: View {
                         keywords.wrappedValue.removeAll { $0 == kw }
                     }
                 }
-                addTagField(label: label, keywords: keywords, hint: hint ?? L10n.text("settings.addKeywordHint"))
+                addTagField(id: id, keywords: keywords, hint: hint ?? L10n.text("settings.addKeywordHint"))
             }
         }
     }
@@ -762,19 +764,19 @@ struct SettingsView: View {
         }
     }
 
-    private func addTagField(label: String, keywords: Binding<[String]>, hint: String) -> some View {
+    private func addTagField(id: String, keywords: Binding<[String]>, hint: String) -> some View {
         HStack(spacing: 3) {
             Image(systemName: "plus")
                 .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(.tertiary)
             TextField(hint, text: Binding(
-                get: { newKeyword[label] ?? "" },
-                set: { newKeyword[label] = $0 }
+                get: { newKeyword[id] ?? "" },
+                set: { newKeyword[id] = $0 }
             ))
             .font(.system(size: 10))
             .textFieldStyle(.plain)
             .frame(minWidth: 60, idealWidth: 90, maxWidth: 120)
-            .onSubmit { commitKeyword(label: label, keywords: keywords) }
+            .onSubmit { commitKeyword(id: id, keywords: keywords) }
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
@@ -782,14 +784,14 @@ struct SettingsView: View {
         .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.2), lineWidth: 0.5))
     }
 
-    private func commitKeyword(label: String, keywords: Binding<[String]>) {
-        let val = (newKeyword[label] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+    private func commitKeyword(id: String, keywords: Binding<[String]>) {
+        let val = (newKeyword[id] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         guard !val.isEmpty, !keywords.wrappedValue.contains(val) else {
-            newKeyword[label] = ""
+            newKeyword[id] = ""
             return
         }
         keywords.wrappedValue.append(val)
-        newKeyword[label] = ""
+        newKeyword[id] = ""
     }
 
     // MARK: - Uninstall

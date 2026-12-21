@@ -43,6 +43,9 @@
 "relative.minutesAgo" = "{value} 分钟前";
 "relative.hoursAgo" = "{value} 小时前";
 "relative.daysAgo" = "{value} 天前";
+"relative.uptime.seconds" = "{value} 秒";
+"relative.uptime.minutes" = "{value} 分钟";
+"relative.uptime.hoursMinutes" = "{hours} 小时 {minutes} 分";
 
 "role.front" = "前端";
 "role.back" = "后端";
@@ -122,9 +125,11 @@
 "row.conflict" = "冲突";
 "row.zombie" = "僵尸连接";
 "row.cpuUsageHelp" = "CPU 占用";
-"row.cpuFleetHelp" = "主进程与 {workers} 个工作进程的总 CPU 占用";
+"row.cpuFleetHelp.one" = "主进程与 {workers} 个工作进程的总 CPU 占用";
+"row.cpuFleetHelp.other" = "主进程与 {workers} 个工作进程的总 CPU 占用";
 "row.ramHelp" = "常驻内存";
-"row.ramFleetHelp" = "主进程与 {workers} 个工作进程的总内存占用";
+"row.ramFleetHelp.one" = "主进程与 {workers} 个工作进程的总内存占用";
+"row.ramFleetHelp.other" = "主进程与 {workers} 个工作进程的总内存占用";
 "row.fleetHelp.one" = "主进程与 {workers} 个工作进程共享此套接字";
 "row.fleetHelp.other" = "主进程与 {workers} 个工作进程共享此套接字";
 "row.ignored" = "已忽略";

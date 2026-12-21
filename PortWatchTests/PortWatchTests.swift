@@ -113,7 +113,7 @@ final class PortEntryTests: XCTestCase {
 
     func testUptimeFormattedSeconds() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-30))
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         // Should be around "30s" (could be 29s or 30s depending on timing)
         XCTAssertTrue(formatted.hasSuffix("s"), "Expected seconds format, got: \(formatted)")
         XCTAssertFalse(formatted.contains("min"), "Should not contain 'min' for <60s")
@@ -122,7 +122,7 @@ final class PortEntryTests: XCTestCase {
 
     func testUptimeFormattedMinutes() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-300)) // 5 min
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertTrue(formatted.hasSuffix("min"), "Expected minutes format, got: \(formatted)")
         // Should be "5min"
         XCTAssertTrue(formatted.contains("5"), "Expected ~5 minutes, got: \(formatted)")
@@ -130,21 +130,32 @@ final class PortEntryTests: XCTestCase {
 
     func testUptimeFormattedHours() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-7500)) // 2h05
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertTrue(formatted.contains("h"), "Expected hours format, got: \(formatted)")
         XCTAssertEqual(formatted, "2h05")
     }
 
     func testUptimeFormattedExactlyOneHour() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-3600)) // 1h00
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertEqual(formatted, "1h00")
     }
 
     func testUptimeFormattedHoursWithMinutes() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-5400)) // 1h30
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertEqual(formatted, "1h30")
+    }
+
+    func testUptimeFormattedSimplifiedChinese() {
+        let seconds = makeEntry(processStartTime: Date().addingTimeInterval(-30)).uptimeFormatted(in: .simplifiedChinese)
+        XCTAssertTrue(seconds.hasSuffix("秒"), "Expected Chinese seconds label, got: \(seconds)")
+
+        let minutes = makeEntry(processStartTime: Date().addingTimeInterval(-300)).uptimeFormatted(in: .simplifiedChinese)
+        XCTAssertEqual(minutes, "5 分钟")
+
+        let hours = makeEntry(processStartTime: Date().addingTimeInterval(-7500)).uptimeFormatted(in: .simplifiedChinese)
+        XCTAssertEqual(hours, "2 小时 05 分")
     }
 
     // MARK: memoryMB
@@ -3044,5 +3055,44 @@ final class LocalizationTests: XCTestCase {
             ], language: .simplifiedChinese, bundle: bundle),
             "node 已启动，但端口 :3000 未在 6 秒内就绪——请检查进程日志"
         )
+    }
+
+    func testSemanticReportRetranslatesWithoutReconstruction() {
+        let bundle = appBundle()
+        let report = KillReport(content: .key("report.fleetPartial", [
+            "success": .literal("1"),
+            "total": .literal("2"),
+            "label": .text("report.fleetLabel", [
+                "process": "node",
+                "port": "3000",
+                "count": "2",
+            ]),
+            "failures": .join([
+                .text("report.failure.pidError", ["pid": "43", "error": "denied"]),
+            ]),
+        ]), isError: true)
+
+        XCTAssertEqual(
+            report.message(in: .simplifiedChinese, bundle: bundle),
+            "已结束 node（端口 :3000，共 2 个进程）：成功 1/2\nPID 43 — denied"
+        )
+        XCTAssertEqual(
+            report.message(in: .english, bundle: bundle),
+            "Killed 1/2 of node on :3000 (2 processes)\nPID 43 — denied"
+        )
+
+        let projectReport = KillReport(content: .key("report.projectStopped.one", [
+            "project": .projectName("Other"),
+            "count": .literal("1"),
+        ]), isError: false)
+        XCTAssertEqual(projectReport.message(in: .simplifiedChinese, bundle: bundle), "其他：已停止 1 个进程")
+        XCTAssertEqual(projectReport.message(in: .english, bundle: bundle), "Other: 1 process stopped")
+    }
+
+    func testSemanticUpdateErrorRetranslates() {
+        let bundle = appBundle()
+        let error = LocalizedText.text("update.error.githubHTTP", ["status": "403"])
+        XCTAssertEqual(L10n.resolve(error, language: .simplifiedChinese, bundle: bundle), "GitHub API 错误（HTTP 403）")
+        XCTAssertEqual(L10n.resolve(error, language: .english, bundle: bundle), "GitHub API error (HTTP 403)")
     }
 }

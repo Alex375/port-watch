@@ -71,14 +71,23 @@ struct PortEntry: Identifiable, Sendable {
         Date().timeIntervalSince(processStartTime)
     }
 
-    var uptimeFormatted: String {
+    var uptimeFormatted: String { uptimeFormatted(in: nil) }
+
+    func uptimeFormatted(in language: ResolvedLanguage?, bundle: Bundle = .main) -> String {
         let seconds = Int(uptime)
-        if seconds < 60 { return "\(seconds)s" }
+        if seconds < 60 {
+            return L10n.text("relative.uptime.seconds", ["value": "\(seconds)"], language: language, bundle: bundle)
+        }
         let minutes = seconds / 60
-        if minutes < 60 { return "\(minutes)min" }
+        if minutes < 60 {
+            return L10n.text("relative.uptime.minutes", ["value": "\(minutes)"], language: language, bundle: bundle)
+        }
         let hours = minutes / 60
         let remainingMin = minutes % 60
-        return "\(hours)h\(String(format: "%02d", remainingMin))"
+        return L10n.text("relative.uptime.hoursMinutes", [
+            "hours": "\(hours)",
+            "minutes": String(format: "%02d", remainingMin),
+        ], language: language, bundle: bundle)
     }
 
     var memoryMB: Double {
@@ -249,6 +258,21 @@ struct ProjectGroup: Sendable {
 
 /// Result of a kill operation shown to the user.
 struct KillReport: Sendable {
-    let message: String
+    let content: LocalizedText
     let isError: Bool
+
+    init(content: LocalizedText, isError: Bool) {
+        self.content = content
+        self.isError = isError
+    }
+
+    init(message: String, isError: Bool) {
+        self.init(content: .literal(message), isError: isError)
+    }
+
+    var message: String { L10n.resolve(content) }
+
+    func message(in language: ResolvedLanguage, bundle: Bundle = .main) -> String {
+        L10n.resolve(content, language: language, bundle: bundle)
+    }
 }

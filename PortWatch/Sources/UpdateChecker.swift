@@ -15,7 +15,12 @@ final class UpdateChecker {
     var isChecking: Bool = false
     var isDownloading: Bool = false
     var downloadProgress: Double = 0
-    var error: String? = nil
+    var errorContent: LocalizedText? = nil
+
+    var error: String? {
+        get { errorContent.map { L10n.resolve($0) } }
+        set { errorContent = newValue.map { .literal($0) } }
+    }
 
     var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -50,7 +55,7 @@ final class UpdateChecker {
     func checkForUpdate() async {
         guard !isChecking else { return }
         isChecking = true
-        error = nil
+        errorContent = nil
 
         defer { isChecking = false }
 
@@ -62,7 +67,7 @@ final class UpdateChecker {
             let (data, response) = try await URLSession.shared.data(for: request)
 
             guard let http = response as? HTTPURLResponse else {
-                error = L10n.text("update.error.invalidResponse")
+                errorContent = .text("update.error.invalidResponse")
                 return
             }
 
@@ -74,13 +79,13 @@ final class UpdateChecker {
             }
 
             guard http.statusCode == 200 else {
-                error = L10n.text("update.error.githubHTTP", ["status": "\(http.statusCode)"])
+                errorContent = .text("update.error.githubHTTP", ["status": "\(http.statusCode)"])
                 return
             }
 
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let tagName = json["tag_name"] as? String else {
-                error = L10n.text("update.error.parseRelease")
+                errorContent = .text("update.error.parseRelease")
                 return
             }
 
@@ -94,7 +99,7 @@ final class UpdateChecker {
                 updateAvailable = false
             }
         } catch {
-            self.error = L10n.text("update.error.network", ["detail": error.localizedDescription])
+            self.errorContent = .text("update.error.network", ["detail": error.localizedDescription])
         }
     }
 
@@ -103,7 +108,7 @@ final class UpdateChecker {
         guard !isDownloading else { return }
         isDownloading = true
         downloadProgress = 0
-        error = nil
+        errorContent = nil
 
         defer { isDownloading = false }
 
@@ -115,7 +120,7 @@ final class UpdateChecker {
             let (data, _) = try await URLSession.shared.data(for: request)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let assets = json["assets"] as? [[String: Any]] else {
-                error = L10n.text("update.error.parseAssets")
+                errorContent = .text("update.error.parseAssets")
                 return
             }
 
@@ -123,7 +128,7 @@ final class UpdateChecker {
             guard let zipAsset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".zip") == true }),
                   let downloadURLString = zipAsset["browser_download_url"] as? String,
                   let downloadURL = URL(string: downloadURLString) else {
-                error = L10n.text("update.error.noZip")
+                errorContent = .text("update.error.noZip")
                 return
             }
 
@@ -145,7 +150,7 @@ final class UpdateChecker {
             unzipProcess.waitUntilExit()
 
             guard unzipProcess.terminationStatus == 0 else {
-                error = L10n.text("update.error.unzipFailed")
+                errorContent = .text("update.error.unzipFailed")
                 return
             }
             downloadProgress = 0.8
@@ -153,7 +158,7 @@ final class UpdateChecker {
             // 4. Find the .app in the extracted files
             let contents = try FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil)
             guard let newAppURL = contents.first(where: { $0.lastPathComponent.hasSuffix(".app") }) else {
-                error = L10n.text("update.error.noApp")
+                errorContent = .text("update.error.noApp")
                 return
             }
 
@@ -205,7 +210,7 @@ final class UpdateChecker {
             NSApplication.shared.terminate(nil)
 
         } catch {
-            self.error = L10n.text("update.error.updateFailed", ["detail": error.localizedDescription])
+            self.errorContent = .text("update.error.updateFailed", ["detail": error.localizedDescription])
         }
     }
 

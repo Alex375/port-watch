@@ -528,22 +528,22 @@ final class PortMonitor {
             if result.success {
                 if !isDocker && PortScanner.isAlive(pid: master.pid) {
                     setKillReport(KillReport(
-                        message: L10n.text("report.killUnverified", ["process": process, "port": port, "pid": pid]),
+                        content: .text("report.killUnverified", ["process": process, "port": port, "pid": pid]),
                         isError: true
                     ))
                 } else {
                     // Kill verified — now it's safe to commit the snapshot to the history.
                     snapshotStore.save(pendingSnapshot)
-                    let message = isDocker
-                        ? L10n.text("report.containerStopped", ["process": process, "port": port])
-                        : L10n.text("report.killed", ["process": process, "port": port, "pid": pid])
-                    setKillReport(KillReport(message: message, isError: false))
+                    let content: LocalizedText = isDocker
+                        ? .text("report.containerStopped", ["process": process, "port": port])
+                        : .text("report.killed", ["process": process, "port": port, "pid": pid])
+                    setKillReport(KillReport(content: content, isError: false))
                 }
             } else {
                 let key = isDocker ? "report.containerStopFailed" : "report.killFailed"
                 let detail = result.error ?? L10n.text("error.unknown")
                 setKillReport(KillReport(
-                    message: L10n.text(key, ["process": process, "port": port, "pid": pid, "error": detail]),
+                    content: .text(key, ["process": process, "port": port, "pid": pid, "error": detail]),
                     isError: true
                 ))
             }
@@ -554,23 +554,23 @@ final class PortMonitor {
         // Fleet kill — aggregate report. Snapshot is saved only if at least one PID
         // (master or worker) was verified dead; otherwise nothing reached the history.
         var successes = 0
-        var failures: [String] = []
+        var failures: [LocalizedText] = []
         for r in results {
             if r.success {
                 if PortScanner.isAlive(pid: r.pid) {
-                    failures.append(L10n.text("report.failure.pidStillAlive", ["pid": "\(r.pid)"]))
+                    failures.append(.text("report.failure.pidStillAlive", ["pid": "\(r.pid)"]))
                 } else {
                     successes += 1
                 }
             } else {
-                failures.append(L10n.text("report.failure.pidError", [
+                failures.append(.text("report.failure.pidError", [
                     "pid": "\(r.pid)",
                     "error": r.error ?? L10n.text("error.unknown"),
                 ]))
             }
         }
         let total = successes + failures.count
-        let label = L10n.text("report.fleetLabel", [
+        let label: LocalizedText = .text("report.fleetLabel", [
             "process": master.processName,
             "port": "\(master.port)",
             "count": "\(total)",
@@ -579,15 +579,15 @@ final class PortMonitor {
             snapshotStore.save(pendingSnapshot)
         }
         if failures.isEmpty {
-            setKillReport(KillReport(message: L10n.text("report.fleetKilled", ["label": label]), isError: false))
+            setKillReport(KillReport(content: .key("report.fleetKilled", ["label": label]), isError: false))
         } else {
-            let msg = L10n.text("report.fleetPartial", [
-                "success": "\(successes)",
-                "total": "\(total)",
+            let content: LocalizedText = .key("report.fleetPartial", [
+                "success": .literal("\(successes)"),
+                "total": .literal("\(total)"),
                 "label": label,
-                "failures": failures.joined(separator: "\n"),
+                "failures": .join(failures),
             ])
-            setKillReport(KillReport(message: msg, isError: true))
+            setKillReport(KillReport(content: content, isError: true))
         }
 
         await performScan()
@@ -659,12 +659,12 @@ final class PortMonitor {
         for target in targets { killingPIDs.remove(target.pid) }
 
         var successes = 0
-        var failures: [String] = []
+        var failures: [LocalizedText] = []
         for result in results {
             if result.success {
                 successes += 1
             } else {
-                failures.append(L10n.text("report.failure.portError", [
+                failures.append(.text("report.failure.portError", [
                     "port": "\(result.port)",
                     "process": result.processName,
                     "error": result.error ?? L10n.text("error.unknown"),
@@ -675,13 +675,13 @@ final class PortMonitor {
         // Final verification for native kills — `docker stop` already blocks until done,
         // so we only re-check PIDs that went through the kill() path. Only now do we commit
         // snapshots for rows whose kill was verified.
-        var zombieWarnings: [String] = []
+        var zombieWarnings: [LocalizedText] = []
         for (target, result) in zip(targets, results) {
             guard result.success else { continue }
             let verified: Bool
             if target.containerID == nil {
                 if PortScanner.isAlive(pid: result.pid) {
-                    zombieWarnings.append(L10n.text("report.failure.portStillAlive", [
+                    zombieWarnings.append(.text("report.failure.portStillAlive", [
                         "port": "\(result.port)",
                         "process": result.processName,
                         "pid": "\(result.pid)",
@@ -699,28 +699,28 @@ final class PortMonitor {
         }
 
         let total = successes + failures.count
-        let project = L10n.projectName(group.projectName)
+        let project: LocalizedText = .projectName(group.projectName)
         if failures.isEmpty && zombieWarnings.isEmpty {
             let key = successes == 1 ? "report.projectStopped.one" : "report.projectStopped.other"
             setKillReport(KillReport(
-                message: L10n.text(key, ["project": project, "count": "\(successes)"]),
+                content: .key(key, ["project": project, "count": .literal("\(successes)")]),
                 isError: false
             ))
         } else if !failures.isEmpty {
-            let msg = L10n.text("report.projectStopPartial", [
+            let content: LocalizedText = .key("report.projectStopPartial", [
                 "project": project,
-                "success": "\(successes)",
-                "total": "\(total)",
-                "failed": "\(failures.count)",
-                "failures": failures.joined(separator: "\n"),
+                "success": .literal("\(successes)"),
+                "total": .literal("\(total)"),
+                "failed": .literal("\(failures.count)"),
+                "failures": .join(failures),
             ])
-            setKillReport(KillReport(message: msg, isError: true))
+            setKillReport(KillReport(content: content, isError: true))
         } else {
-            let msg = L10n.text("report.projectStopUnverified", [
+            let content: LocalizedText = .key("report.projectStopUnverified", [
                 "project": project,
-                "warnings": zombieWarnings.joined(separator: "\n"),
+                "warnings": .join(zombieWarnings),
             ])
-            setKillReport(KillReport(message: msg, isError: true))
+            setKillReport(KillReport(content: content, isError: true))
         }
 
         await performScan()
@@ -777,7 +777,7 @@ final class PortMonitor {
         if !result.success {
             launchingSnapshotIDs.remove(snapshot.id)
             setKillReport(KillReport(
-                message: L10n.text("report.launchFailed", [
+                content: .text("report.launchFailed", [
                     "process": snapshot.processName,
                     "port": "\(snapshot.port)",
                     "error": result.error ?? L10n.text("error.unknown"),
@@ -799,7 +799,7 @@ final class PortMonitor {
         if reappeared {
             snapshotStore.remove(id: snapshot.id)
             setKillReport(KillReport(
-                message: L10n.text("report.launched", [
+                content: .text("report.launched", [
                     "process": snapshot.processName,
                     "port": "\(snapshot.port)",
                 ]),
@@ -808,7 +808,7 @@ final class PortMonitor {
         } else {
             let seconds = Int(AppSettings.relaunchVerificationBudget.components.seconds)
             setKillReport(KillReport(
-                message: L10n.text("report.launchTimedOut", [
+                content: .text("report.launchTimedOut", [
                     "process": snapshot.processName,
                     "port": "\(snapshot.port)",
                     "seconds": "\(seconds)",
@@ -826,13 +826,13 @@ final class PortMonitor {
         guard !allSnapshots.isEmpty else { return }
         setKillReport(nil)
         let projectName = allSnapshots.first?.projectName ?? projectKey
-        let project = L10n.projectName(projectName)
+        let project: LocalizedText = .projectName(projectName)
 
         let buckets = Dictionary(grouping: allSnapshots) { RelaunchRole.from(roleLabel: $0.roleLabel) }
         let sortedRoles = buckets.keys.sorted { $0.rawValue < $1.rawValue }
 
         var successes = 0
-        var failures: [String] = []
+        var failures: [LocalizedText] = []
 
         // Mark every snapshot as "launching" up front — the per-row spinner must stay
         // lit during both the spawn and the port-bind verification. IDs are cleared
@@ -857,7 +857,7 @@ final class PortMonitor {
                 } else {
                     // Spawn itself failed — stop showing the spinner for this row now.
                     launchingSnapshotIDs.remove(snap.id)
-                    failures.append(L10n.text("report.failure.portError", [
+                    failures.append(.text("report.failure.portError", [
                         "port": "\(snap.port)",
                         "process": snap.processName,
                         "error": r.error ?? L10n.text("error.unknown"),
@@ -913,30 +913,30 @@ final class PortMonitor {
         if failures.isEmpty && pendingPorts.isEmpty {
             let key = verified == 1 ? "report.projectLaunched.one" : "report.projectLaunched.other"
             setKillReport(KillReport(
-                message: L10n.text(key, ["project": project, "count": "\(verified)"]),
+                content: .key(key, ["project": project, "count": .literal("\(verified)")]),
                 isError: false
             ))
         } else if failures.isEmpty {
             let budget = Int(AppSettings.relaunchVerificationBudget.components.seconds)
             let missing = pendingPorts.sorted().map(String.init).joined(separator: ", ")
             setKillReport(KillReport(
-                message: L10n.text("report.projectLaunchTimedOut", [
+                content: .key("report.projectLaunchTimedOut", [
                     "project": project,
-                    "total": "\(total)",
-                    "missing": missing,
-                    "budget": "\(budget)",
+                    "total": .literal("\(total)"),
+                    "missing": .literal(missing),
+                    "budget": .literal("\(budget)"),
                 ]),
                 isError: true
             ))
         } else {
-            let msg = L10n.text("report.projectLaunchPartial", [
+            let content: LocalizedText = .key("report.projectLaunchPartial", [
                 "project": project,
-                "success": "\(successes)",
-                "total": "\(total)",
-                "failed": "\(failures.count)",
-                "failures": failures.joined(separator: "\n"),
+                "success": .literal("\(successes)"),
+                "total": .literal("\(total)"),
+                "failed": .literal("\(failures.count)"),
+                "failures": .join(failures),
             ])
-            setKillReport(KillReport(message: msg, isError: true))
+            setKillReport(KillReport(content: content, isError: true))
         }
     }
 }

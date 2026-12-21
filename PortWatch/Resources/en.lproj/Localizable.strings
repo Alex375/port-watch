@@ -20,7 +20,7 @@
 "main.empty.subtitle" = "No TCP ports currently open.";
 "main.stopProjectHelp" = "Stop all processes in {project} (snapshots saved for restart)";
 "main.clearHistoryHelp" = "Forget all recently stopped snapshots";
-"main.restartProjectHelp.one" = "Restart all {count} process in {project}";
+"main.restartProjectHelp.one" = "Restart {count} process in {project}";
 "main.restartProjectHelp.other" = "Restart all {count} processes in {project}";
 
 "update.available" = "Update available";
@@ -43,6 +43,9 @@
 "relative.minutesAgo" = "{value} min ago";
 "relative.hoursAgo" = "{value} h ago";
 "relative.daysAgo" = "{value} d ago";
+"relative.uptime.seconds" = "{value}s";
+"relative.uptime.minutes" = "{value}min";
+"relative.uptime.hoursMinutes" = "{hours}h{minutes}";
 
 "role.front" = "Front";
 "role.back" = "Back";
@@ -122,9 +125,11 @@
 "row.conflict" = "conflict";
 "row.zombie" = "ZOMBIE";
 "row.cpuUsageHelp" = "CPU usage";
-"row.cpuFleetHelp" = "Total CPU across master + {workers} workers";
+"row.cpuFleetHelp.one" = "Total CPU across master + {workers} worker";
+"row.cpuFleetHelp.other" = "Total CPU across master + {workers} workers";
 "row.ramHelp" = "Resident memory";
-"row.ramFleetHelp" = "Total RAM across master + {workers} workers";
+"row.ramFleetHelp.one" = "Total RAM across master + {workers} worker";
+"row.ramFleetHelp.other" = "Total RAM across master + {workers} workers";
 "row.fleetHelp.one" = "Master + {workers} worker process sharing this socket";
 "row.fleetHelp.other" = "Master + {workers} worker processes sharing this socket";
 "row.ignored" = "ignored";

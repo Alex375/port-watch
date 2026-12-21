@@ -471,14 +471,20 @@ struct PortRowView: View {
                 let percent = String(format: "%.0f", cpu)
                 warningPill(icon: "cpu", text: L10n.text("row.cpuValue", ["percent": percent]), color: .orange)
                     .help(isFleet
-                          ? L10n.text("row.cpuFleetHelp", ["workers": "\(display.workerCount)"])
+                          ? L10n.text(
+                                display.workerCount == 1 ? "row.cpuFleetHelp.one" : "row.cpuFleetHelp.other",
+                                ["workers": "\(display.workerCount)"]
+                            )
                           : L10n.text("row.cpuUsageHelp"))
             }
             if ramOver {
                 let memory = String(format: "%.0f", display.memoryMB)
                 warningPill(icon: "memorychip", text: L10n.text("row.memoryValue", ["value": memory]), color: .orange)
                     .help(isFleet
-                          ? L10n.text("row.ramFleetHelp", ["workers": "\(display.workerCount)"])
+                          ? L10n.text(
+                                display.workerCount == 1 ? "row.ramFleetHelp.one" : "row.ramFleetHelp.other",
+                                ["workers": "\(display.workerCount)"]
+                            )
                           : L10n.text("row.ramHelp"))
             }
             Spacer()

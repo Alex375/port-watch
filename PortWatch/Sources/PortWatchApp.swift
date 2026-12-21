@@ -75,10 +75,7 @@ struct MenuContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showSettings)
-        .onChange(of: language.effectiveLanguage) { _, _ in
-            monitor.lastKillReport = nil
-            updater.error = nil
-        }
+        .environment(\.locale, language.locale)
     }
 
     @ViewBuilder

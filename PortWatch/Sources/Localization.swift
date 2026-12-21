@@ -16,6 +16,21 @@ enum ResolvedLanguage: String, Sendable {
     var locale: Locale { Locale(identifier: rawValue) }
 }
 
+indirect enum LocalizedText: Sendable, Equatable {
+    case literal(String)
+    case key(String, [String: LocalizedText])
+    case joined([LocalizedText], separator: String)
+    case projectName(String)
+
+    static func text(_ key: String, _ values: [String: String] = [:]) -> LocalizedText {
+        .key(key, values.mapValues { .literal($0) })
+    }
+
+    static func join(_ parts: [LocalizedText], separator: String = "\n") -> LocalizedText {
+        .joined(parts, separator: separator)
+    }
+}
+
 enum L10n {
     static let preferenceKey = "appLanguage"
 
@@ -90,6 +105,34 @@ enum L10n {
         let template = rawString(key, language: resolved, bundle: bundle)
         guard !values.isEmpty else { return template }
         return render(template, values: values)
+    }
+
+    nonisolated static func resolve(
+        _ content: LocalizedText,
+        language: ResolvedLanguage? = nil,
+        bundle: Bundle = .main,
+        defaults: UserDefaults = .standard
+    ) -> String {
+        let resolved = language ?? currentLanguage(defaults: defaults)
+        return renderContent(content, language: resolved, bundle: bundle)
+    }
+
+    private nonisolated static func renderContent(
+        _ content: LocalizedText,
+        language: ResolvedLanguage,
+        bundle: Bundle
+    ) -> String {
+        switch content {
+        case .literal(let value):
+            return value
+        case .projectName(let raw):
+            return projectName(raw, language: language, bundle: bundle)
+        case .key(let key, let arguments):
+            let resolved = arguments.mapValues { renderContent($0, language: language, bundle: bundle) }
+            return text(key, resolved, language: language, bundle: bundle)
+        case .joined(let parts, let separator):
+            return parts.map { renderContent($0, language: language, bundle: bundle) }.joined(separator: separator)
+        }
     }
 
     private nonisolated static func render(_ template: String, values: [String: String]) -> String {
@@ -170,6 +213,8 @@ final class LanguageSettings {
     var effectiveLanguage: ResolvedLanguage {
         L10n.resolve(preference: preference, preferredLanguages: preferredLanguages)
     }
+
+    var locale: Locale { effectiveLanguage.locale }
 
     init(defaults: UserDefaults = .standard, preferredLanguages: [String] = Locale.preferredLanguages) {
         self.defaults = defaults
