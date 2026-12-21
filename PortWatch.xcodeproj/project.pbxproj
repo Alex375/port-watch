@@ -21,6 +21,7 @@
 		A100000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A200000D /* Assets.xcassets */; };
 		A1000010 /* LaunchSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000010 /* LaunchSnapshot.swift */; };
 		A1000011 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000011 /* SnapshotStore.swift */; };
+		A1000020 /* UpdateVerifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000020 /* UpdateVerifier.swift */; };
 		A1000012 /* ProcessLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000012 /* ProcessLauncher.swift */; };
 /* End PBXBuildFile section */
 
@@ -52,6 +53,7 @@
 		A200000F /* PortRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortRowView.swift; sourceTree = "<group>"; };
 		A2000010 /* LaunchSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchSnapshot.swift; sourceTree = "<group>"; };
 		A2000011 /* SnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotStore.swift; sourceTree = "<group>"; };
+		A2000020 /* UpdateVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateVerifier.swift; sourceTree = "<group>"; };
 		A2000012 /* ProcessLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessLauncher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -121,6 +123,7 @@
 				A200000B /* AppSettings.swift */,
 				A200000C /* SettingsView.swift */,
 				A200000E /* UpdateChecker.swift */,
+				A2000020 /* UpdateVerifier.swift */,
 				A200000F /* PortRowView.swift */,
 				A2000010 /* LaunchSnapshot.swift */,
 				A2000011 /* SnapshotStore.swift */,
@@ -217,6 +220,7 @@
 				A1000008 /* AppSettings.swift in Sources */,
 				A1000009 /* SettingsView.swift in Sources */,
 				A100000B /* UpdateChecker.swift in Sources */,
+				A1000020 /* UpdateVerifier.swift in Sources */,
 				A100000C /* PortRowView.swift in Sources */,
 				A1000010 /* LaunchSnapshot.swift in Sources */,
 				A1000011 /* SnapshotStore.swift in Sources */,

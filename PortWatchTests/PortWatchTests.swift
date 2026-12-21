@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import XCTest
 @testable import PortWatch
 
@@ -2789,5 +2790,302 @@ final class AppSettingsTTLMigrationTests: XCTestCase {
         XCTAssertNil(persisted["snapshotTTLHours"])
         // The migration flag IS set (prevents re-checking next time).
         XCTAssertEqual(persisted[AppSettings.legacyTTLMigratedKey] as? Bool, true)
+    }
+}
+
+// MARK: - UpdateVerifier Tests (only updates signed by PortWatch may be installed)
+
+final class UpdateVerifierTests: XCTestCase {
+
+    private let key = Curve25519.Signing.PrivateKey()
+    private var trusted: [String] { [key.publicKey.rawRepresentation.base64EncodedString()] }
+    private let archive = Data("archive".utf8)
+
+    private func signature(_ archive: Data, version: String, by key: Curve25519.Signing.PrivateKey) throws -> Data {
+        let message = UpdateVerifier.signedMessage(version: version, archive: archive)
+        return Data((try key.signature(for: message).base64EncodedString() + "\n").utf8)
+    }
+
+    private func assertRefused(
+        _ expected: UpdateVerifier.Failure, line: UInt = #line, _ body: () throws -> Void
+    ) {
+        XCTAssertThrowsError(try body(), line: line) {
+            XCTAssertEqual($0 as? UpdateVerifier.Failure, expected, line: line)
+        }
+    }
+
+    func testVersionFromTagAcceptsOnlyPlainNumbers() {
+        XCTAssertEqual(UpdateVerifier.version(fromTag: "v2.7.0"), "2.7.0")
+        XCTAssertEqual(UpdateVerifier.version(fromTag: "2.7"), "2.7")
+        for tag in ["", "v", "v2", "2.7.0-beta", "2..7", "2.7.", "v2.7.0/../../x", "2.7.0\n", "vv2.7", "2.٧.0", "1.2.3.4.5", "2.9999999"] {
+            XCTAssertNil(UpdateVerifier.version(fromTag: tag), tag)
+        }
+    }
+
+    func testIsNewer() {
+        XCTAssertTrue(UpdateVerifier.isNewer(remote: "2.10.0", local: "2.9.9"))
+        XCTAssertTrue(UpdateVerifier.isNewer(remote: "2.6.0.1", local: "2.6.0"))
+        XCTAssertFalse(UpdateVerifier.isNewer(remote: "2.6.0", local: "2.6.0"))
+        XCTAssertFalse(UpdateVerifier.isNewer(remote: "2.6", local: "2.6.0"))
+        XCTAssertFalse(UpdateVerifier.isNewer(remote: "1.9.9", local: "2.0.0"))
+    }
+
+    func testAcceptsAnArchiveSignedByATrustedKey() throws {
+        let signed = try signature(archive, version: "2.7.0", by: key)
+        XCTAssertNoThrow(try UpdateVerifier.verify(archive: archive, signatureFile: signed, version: "2.7.0", trustedKeys: trusted))
+    }
+
+    func testKeyRotationKeepsOldAndNewClientsUpdating() throws {
+        let newKey = Curve25519.Signing.PrivateKey()
+        let newTrusted = [newKey.publicKey.rawRepresentation.base64EncodedString()]
+        let both = try signature(archive, version: "2.7.0", by: key) + signature(archive, version: "2.7.0", by: newKey)
+        for keys in [trusted, newTrusted, trusted + newTrusted] {
+            XCTAssertNoThrow(try UpdateVerifier.verify(archive: archive, signatureFile: both, version: "2.7.0", trustedKeys: keys))
+        }
+        // Several signatures, none of them trusted.
+        let stranger = [Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()]
+        assertRefused(.untrustedSignature) {
+            try UpdateVerifier.verify(archive: archive, signatureFile: both, version: "2.7.0", trustedKeys: stranger)
+        }
+    }
+
+    func testRefusesATamperedArchive() throws {
+        let signed = try signature(archive, version: "2.7.0", by: key)
+        assertRefused(.untrustedSignature) {
+            try UpdateVerifier.verify(archive: Data("archivf".utf8), signatureFile: signed, version: "2.7.0", trustedKeys: trusted)
+        }
+    }
+
+    func testRefusesAnotherPersonsSignature() throws {
+        let signed = try signature(archive, version: "2.7.0", by: Curve25519.Signing.PrivateKey())
+        assertRefused(.untrustedSignature) {
+            try UpdateVerifier.verify(archive: archive, signatureFile: signed, version: "2.7.0", trustedKeys: trusted)
+        }
+    }
+
+    func testRefusesAnOldSignedArchiveReplayedAsANewerVersion() throws {
+        let signed = try signature(archive, version: "2.7.0", by: key)
+        assertRefused(.untrustedSignature) {
+            try UpdateVerifier.verify(archive: archive, signatureFile: signed, version: "9.0.0", trustedKeys: trusted)
+        }
+    }
+
+    func testRefusesUnreadableSignatures() {
+        for file in [Data(), Data("Not Found".utf8), Data([0xFF, 0xFE]), Data(Data(count: 63).base64EncodedString().utf8), Data(count: 5000)] {
+            assertRefused(.malformedSignature) {
+                try UpdateVerifier.verify(archive: archive, signatureFile: file, version: "2.7.0", trustedKeys: trusted)
+            }
+        }
+    }
+
+    func testRefusesEverythingWithoutATrustedKey() throws {
+        let signed = try signature(archive, version: "2.7.0", by: key)
+        for keys in [[], ["not a key"], [Data(count: 5).base64EncodedString()]] {
+            assertRefused(.noTrustedKey) {
+                try UpdateVerifier.verify(archive: archive, signatureFile: signed, version: "2.7.0", trustedKeys: keys)
+            }
+        }
+    }
+
+    func testEmbeddedKeysAreValidPublicKeys() {
+        for key in UpdateVerifier.trustedPublicKeys {
+            let raw = Data(base64Encoded: key)
+            XCTAssertNotNil(raw.flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) }, key)
+        }
+    }
+
+    // MARK: Extraction
+
+    /// A real zip holding `PortWatch.app` with the given Info.plist values.
+    private func makeArchive(
+        in directory: URL, bundleID: String = "com.portwatch.app", version: String = "2.7.0", minimumSystem: String = "14.0"
+    ) throws -> URL {
+        let contents = directory.appendingPathComponent("src/PortWatch.app/Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        let plist = [
+            "CFBundleIdentifier": bundleID, "CFBundleShortVersionString": version, "LSMinimumSystemVersion": minimumSystem,
+        ]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.arguments = ["-q", "-r", "../PortWatch.zip", "PortWatch.app"]
+        zip.currentDirectoryURL = directory.appendingPathComponent("src")
+        try zip.run()
+        zip.waitUntilExit()
+        XCTAssertEqual(zip.terminationStatus, 0)
+        return directory.appendingPathComponent("PortWatch.zip")
+    }
+
+    private func withTemporaryDirectory(_ body: (URL) throws -> Void) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PortWatchTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try body(directory)
+    }
+
+    func testExtractsASignedApp() throws {
+        try withTemporaryDirectory { directory in
+            let zip = try makeArchive(in: directory)
+            let out = directory.appendingPathComponent("out")
+            let app = try UpdateVerifier.verifyAndExtract(
+                archiveURL: zip, signatureFile: try signature(Data(contentsOf: zip), version: "2.7.0", by: key),
+                version: "2.7.0", into: out, trustedKeys: trusted
+            )
+            XCTAssertEqual(app.lastPathComponent, "PortWatch.app")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Info.plist").path))
+        }
+    }
+
+    func testUnpacksNothingWhenTheSignatureIsWrong() throws {
+        try withTemporaryDirectory { directory in
+            let zip = try makeArchive(in: directory)
+            let out = directory.appendingPathComponent("out")
+            let forged = try signature(Data(contentsOf: zip), version: "2.7.0", by: Curve25519.Signing.PrivateKey())
+            assertRefused(.untrustedSignature) {
+                _ = try UpdateVerifier.verifyAndExtract(
+                    archiveURL: zip, signatureFile: forged, version: "2.7.0", into: out, trustedKeys: trusted
+                )
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
+        }
+    }
+
+    func testRefusesASignedArchiveThatIsNotTheExpectedAppForThisMac() throws {
+        let cases: [(String, String, String, UpdateVerifier.Failure)] = [
+            ("com.example.other", "2.7.0", "14.0", .unexpectedContents("bundle identifier com.example.other")),
+            ("com.portwatch.app", "2.5.0", "14.0", .unexpectedContents("version 2.5.0 instead of 2.7.0")),
+            ("com.portwatch.app", "2.7.0", "99.0", .requiresNewerSystem("99.0")),
+        ]
+        for (bundleID, version, minimumSystem, expected) in cases {
+            try withTemporaryDirectory { directory in
+                let zip = try makeArchive(in: directory, bundleID: bundleID, version: version, minimumSystem: minimumSystem)
+                let signed = try signature(Data(contentsOf: zip), version: "2.7.0", by: key)
+                assertRefused(expected) {
+                    _ = try UpdateVerifier.verifyAndExtract(
+                        archiveURL: zip, signatureFile: signed, version: "2.7.0",
+                        into: directory.appendingPathComponent("out"), trustedKeys: trusted
+                    )
+                }
+            }
+        }
+    }
+}
+
+// MARK: - UpdateChecker release parsing + install helper
+
+final class UpdateCheckerReleaseTests: XCTestCase {
+
+    private func release(tag: String, assets: [String]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "tag_name": tag,
+            "assets": assets.map { ["name": $0, "browser_download_url": "https://evil.example/\($0)"] },
+        ] as [String: Any])
+    }
+
+    func testDownloadsOnlyFromOurRepositoryWhateverTheResponseSays() throws {
+        let data = try release(tag: "v2.7.0", assets: ["PortWatch.zip", "PortWatch.zip.sig"])
+        let parsed = try UpdateChecker.parseRelease(data, currentVersion: "2.6.0")
+        let base = "https://github.com/Alex375/port-watch/releases/download/v2.7.0/"
+        XCTAssertEqual(parsed.version, "2.7.0")
+        XCTAssertEqual(parsed.archiveURL.absoluteString, base + "PortWatch.zip")
+        XCTAssertEqual(parsed.signatureURL.absoluteString, base + "PortWatch.zip.sig")
+    }
+
+    func testRefusesReleasesThatCannotBeTrusted() throws {
+        let both = ["PortWatch.zip", "PortWatch.zip.sig"]
+        let cases: [(String, [String], UpdateVerifier.Failure)] = [
+            ("v2.7.0", ["PortWatch.zip"], .missingAsset("PortWatch.zip.sig")),
+            ("v2.7.0", ["Other.zip", "PortWatch.zip.sig"], .missingAsset("PortWatch.zip")),
+            ("v2.6.0", both, .notNewer(remote: "2.6.0", local: "2.6.0")),
+            ("v2.5.0", both, .notNewer(remote: "2.5.0", local: "2.6.0")),
+            ("v9/../../../evil", both, .invalidVersion("v9/../../../evil")),
+        ]
+        for (tag, assets, expected) in cases {
+            XCTAssertThrowsError(try UpdateChecker.parseRelease(release(tag: tag, assets: assets), currentVersion: "2.6.0"), tag) {
+                XCTAssertEqual($0 as? UpdateVerifier.Failure, expected)
+            }
+        }
+        XCTAssertThrowsError(try UpdateChecker.parseRelease(Data("<html>".utf8), currentVersion: "2.6.0")) {
+            XCTAssertEqual($0 as? UpdateChecker.UpdateError, .unreadableRelease)
+        }
+    }
+
+    private enum NewApp { case complete, partlyUnreadable, missing }
+
+    /// Runs the real helper script on fake apps, with `open` replaced by a stub that logs its
+    /// arguments. Returns the installed app's files, what was opened, and what else was left behind.
+    private func runInstall(
+        folder: String = "Applications", newApp: NewApp, leftovers: Bool = false
+    ) throws -> (app: [String: String], opened: String, left: [String]) {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("PortWatchTests-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let bin = root.appendingPathComponent("bin"), work = root.appendingPathComponent("work")
+        let applications = root.appendingPathComponent(folder)
+        let current = applications.appendingPathComponent("PortWatch.app")
+        let new = work.appendingPathComponent("PortWatch.app")
+
+        func makeApp(_ url: URL, _ content: String) throws {
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            for file in ["a", "b"] {
+                try content.write(to: url.appendingPathComponent(file), atomically: true, encoding: .utf8)
+            }
+        }
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        try makeApp(current, "old")
+        if newApp != .missing { try makeApp(new, "new") }
+        if newApp == .partlyUnreadable {
+            // cp copies one file, then fails on the other.
+            try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: new.appendingPathComponent("b").path)
+        }
+        if leftovers {
+            try makeApp(applications.appendingPathComponent("PortWatch.app.new"), "stale")
+            try makeApp(applications.appendingPathComponent("PortWatch.app.old"), "stale")
+        }
+        let log = root.appendingPathComponent("opened"), stub = bin.appendingPathComponent("open")
+        try "#!/bin/bash\nprintf '%s\\n' \"$@\" > '\(log.path)'\n".write(to: stub, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+
+        let bash = Process()
+        bash.executableURL = URL(fileURLWithPath: "/bin/bash")
+        // PID above the macOS maximum: "the app has already quit".
+        bash.arguments = UpdateChecker.installArguments(pid: 9_999_999, newApp: new.path, currentApp: current.path, workDir: work.path)
+        bash.environment = ["PATH": "\(bin.path):/usr/bin:/bin"]
+        bash.currentDirectoryURL = root
+        bash.standardError = FileHandle.nullDevice
+        try bash.run()
+        bash.waitUntilExit()
+
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("pwned").path), "a path was run as shell code")
+        var app: [String: String] = [:]
+        for file in try fm.contentsOfDirectory(atPath: current.path) {
+            app[file] = try String(contentsOf: current.appendingPathComponent(file), encoding: .utf8)
+        }
+        var left = try fm.contentsOfDirectory(atPath: applications.path).filter { $0 != "PortWatch.app" }
+        if fm.fileExists(atPath: work.path) { left.append("work") }
+        let opened = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        return (app, opened.replacingOccurrences(of: current.path, with: "APP"), left)
+    }
+
+    func testInstallScriptSwapsTheApp() throws {
+        for folder in ["Applications", "My Apps $(touch pwned) `touch pwned` \"; touch pwned; \""] {
+            for leftovers in [false, true] {
+                let result = try runInstall(folder: folder, newApp: .complete, leftovers: leftovers)
+                XCTAssertEqual(result.app, ["a": "new", "b": "new"])
+                XCTAssertEqual(result.opened, "APP\n")
+                XCTAssertEqual(result.left, [])
+            }
+        }
+    }
+
+    func testFailedCopyLeavesTheInstalledAppIntactAndIsReported() throws {
+        for newApp in [NewApp.partlyUnreadable, .missing] {
+            let result = try runInstall(newApp: newApp)
+            XCTAssertEqual(result.app, ["a": "old", "b": "old"])
+            XCTAssertEqual(result.opened, "APP\n--args\n-updateInstallFailed\nYES\n")
+            XCTAssertEqual(result.left, [])
+        }
     }
 }

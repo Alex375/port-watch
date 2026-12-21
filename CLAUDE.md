@@ -41,7 +41,10 @@ The app is unsigned (no Apple Developer certificate). First launch requires: rig
 | `PortWatch/Sources/AppSettings.swift` | `@MainActor @Observable` singleton persisted via `UserDefaults`. Stores thresholds (CPU, RAM), refresh interval, notification toggles, role detection keywords, ignored processes, and `snapshotTTLMinutes` (default 60 = 1 h; 0 = Keep forever). Also exposes `relaunchVerificationBudget` / `relaunchPollInterval` used by `PortMonitor` during restart verification. One-shot migration from legacy `snapshotTTLHours` runs *before* `register(defaults:)` so the pre-v2.2 value isn't shadowed by the new registered default. |
 | `PortWatch/Sources/SettingsView.swift` | SwiftUI settings panel. Sections: Monitoring, Notifications, Role detection, Ignored processes, **Restart history** (TTL slider + snapshot count + Clear all), About, Danger zone. |
 | `PortWatchTests/PortWatchTests.swift` | Unit tests (TCPState, PortEntry, PortScanner, ProjectDetector, AppSettings, models, fleet collapsing, `LaunchSnapshot` round-trip, `SnapshotStore` save/prune/grouping, `PortScanner.parseProcArgsBuffer`, `ProcessLauncher` docker command builder, `PortEntry.toSnapshot`). |
-| `PortWatch/Sources/UpdateChecker.swift` | `@MainActor @Observable` singleton. Checks GitHub Releases API for new versions, downloads and replaces .app via helper shell script. |
+| `PortWatch/Sources/UpdateChecker.swift` | `@MainActor @Observable` singleton. Checks the GitHub Releases API, downloads `PortWatch.zip` + `PortWatch.zip.sig` from URLs built from constants (never from the API response), hands them to `UpdateVerifier`, then swaps the .app through an inline bash helper (`installScript`, paths passed as positional arguments) that copies the new version next to the current one, then swaps them with renames, so a failed copy never touches the installed app. `installError` (installation) is separate from `error` (version check). `parseRelease` and `installArguments` are pure and unit-tested. |
+| `PortWatch/Sources/UpdateVerifier.swift` | Stateless `enum`, Foundation + CryptoKit only (also compiled into the signing tool). Holds `trustedPublicKeys` and refuses any archive without a valid Ed25519 signature over *version + SHA-256*; nothing is unpacked before that check. Then requires the archive to hold PortWatch at exactly that version. An empty key list refuses every update. |
+| `scripts/sign-update/main.swift` | Release signing tool (`sign` / `keygen` / `public-key`), compiled with the app's own `UpdateVerifier.swift`. `sign` runs the client's full check before writing the `.sig`, so a wrong key stops the release. |
+| `scripts/setup-update-signing.sh` | Owner-only, run once: creates the `release` GitHub environment (main only), the signing key (environment secret `UPDATE_SIGNING_KEY` + Keychain backup), and writes the public key into `UpdateVerifier.swift`. |
 | `uninstall.sh` | Standalone shell uninstaller (kills process, removes .app, prefs, caches, logs). |
 | `PortWatch/Info.plist` | Bundle config. `LSUIElement = true` (no dock icon). |
 
@@ -157,13 +160,20 @@ feature/xxx ──merge──> dev ──PR──> main ──auto──> GitHub
 ### Protections
 - **`main`** : push direct interdit, PR obligatoire, tests CI requis, review CODEOWNER (@Alex375) requise pour les contributeurs externes, admin peut bypass review.
 - **`dev`** : tests CI requis.
+- **`main` et `dev`** : seul @Alex375 peut fusionner ou pousser (ruleset GitHub « Only the owner updates main and dev »). Un collaborateur pousse une branche et ouvre une PR vers `dev`.
 
 ### Versioning
 La version est lue depuis `Info.plist` (`CFBundleShortVersionString`). Pour bumper la version, modifier ce champ dans la PR vers `main`. Le workflow Release crée automatiquement le tag `vX.Y.Z` et la GitHub Release.
 
 ### CI/CD (GitHub Actions)
 - **`.github/workflows/ci.yml`** — build debug + tests sur chaque push vers `dev` et chaque PR vers `dev`/`main`.
-- **`.github/workflows/release.yml`** — build Release + zip .app + création GitHub Release sur chaque push vers `main`. Skip si la version existe déjà.
+- **`.github/workflows/release.yml`** — sur chaque push vers `main` : job `build` (tests + .app zippé, token en lecture seule), puis job `publish` (environnement `release`, réservé à `main`) qui signe le zip et crée la GitHub Release avec `PortWatch.zip` + `PortWatch.zip.sig`. Skip si la version existe déjà.
+
+### Signature des mises à jour
+- Ne jamais créer ou modifier une release à la main : sans signature valide, les apps installées la refusent. Exception : les versions ≤ 2.6.0 ne vérifient rien et installent n'importe quel `.zip` tant qu'elles n'ont pas été mises à jour une fois.
+- La clé privée est dans le secret `UPDATE_SIGNING_KEY` de l'environnement `release` (modifiable par le propriétaire du repo uniquement), avec une copie dans son Trousseau (« PortWatch update signing key »). La perdre empêcherait les apps installées d'accepter toute mise à jour suivante.
+- Rotation : ajouter la nouvelle clé publique à `trustedPublicKeys` et mettre les deux clés privées dans le secret (une par ligne) ; chaque release porte alors les deux signatures. Ne retirer l'ancienne qu'après plusieurs versions : un utilisateur qui ne connaît qu'elle devrait sinon réinstaller à la main.
+- Sur GitHub Free, les secrets d'environnement ne fonctionnent que si le repo est public.
 
 ## Skills
 

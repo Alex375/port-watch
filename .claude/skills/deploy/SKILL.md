@@ -37,7 +37,13 @@ Automates the full deployment pipeline: feature branch -> dev -> PR to main.
 
 6. **Wait for CI on `dev`.** Use `gh run list --branch dev --limit 1 --json status,conclusion,databaseId` to poll for the latest workflow run. If CI fails, report the failure and stop.
 
-7. **Create a PR from `dev` to `main`:**
+7. **Check what is about to be signed and shipped.** Whatever reaches `main` is signed and offered to every user. List every commit about to ship:
+   ```bash
+   git fetch origin && git log --no-merges --format='%h %an %ad %s' --date=short origin/main..origin/dev
+   ```
+   If any of them isn't part of the feature being deployed, show them to the user and wait for their explicit confirmation before continuing. Author names can be forged, so don't skip a commit because it seems to come from the owner.
+
+   **Create a PR from `dev` to `main`:**
    ```bash
    gh pr create --base main --head dev --title "<PR title>" --body "<PR body>"
    ```

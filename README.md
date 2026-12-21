@@ -172,7 +172,9 @@ Inline, no separate window. Everything persists to `UserDefaults`.
 
 ### Auto-Update
 
-Checks the GitHub Releases API at launch (then every 2 hours) and flags a new version both in the menubar icon and with a banner at the top of the popover. One-click update: downloads the new `.app`, replaces the current one via a helper script, and relaunches.
+Checks the GitHub Releases API at launch (then every 2 hours) and flags a new version both in the menubar icon and with a banner at the top of the popover. One-click update: downloads the new `.app`, checks its signature, replaces the current one via a helper script, and relaunches.
+
+PortWatch only installs updates signed with its own Ed25519 key. The key is available solely to the release workflow running on `main`, so an archive published any other way — even on this repository's Releases page — is refused and nothing is installed.
 
 ---
 
@@ -258,14 +260,16 @@ feature/xxx ──merge──▸ dev ──PR──▸ main ──auto──▸ 
 
 1. Branch from `dev`: `git checkout dev && git checkout -b feature/my-feature`
 2. Code, commit, push
-3. Merge into `dev` (CI tests must pass)
-4. Open a PR `dev` → `main`
-5. PR requires CI + review from @Alex375
+3. Open a PR to `dev` (CI tests must pass)
+4. @Alex375 reviews and merges it — nobody else can update `dev` or `main`
+5. @Alex375 opens and merges the PR `dev` → `main`
 6. On merge to `main`: GitHub Actions builds a Release `.app` and publishes a GitHub Release
 
 ### Versioning
 
 Version is read from `Info.plist` (`CFBundleShortVersionString`). Bump it before each PR to `main` — otherwise the release is skipped.
+
+Releases must come from the workflow: it signs `PortWatch.zip` and publishes `PortWatch.zip.sig` next to it. Versions that check signatures (every version after 2.6.0) refuse a release created by hand; 2.6.0 and older don't check anything until they have been updated once.
 
 | Change type | Version bump | Example |
 |---|---|---|

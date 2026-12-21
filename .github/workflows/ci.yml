@@ -15,6 +15,10 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
+      # Only used when releasing, so catch a break here rather than on main.
+      - name: Check the release signing tool compiles
+        run: swiftc -typecheck PortWatch/Sources/UpdateVerifier.swift scripts/sign-update/main.swift
+
       - name: Build
         run: xcodebuild -scheme PortWatch -configuration Debug build
 

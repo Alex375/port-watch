@@ -7,15 +7,22 @@ import SwiftUI
 final class UpdateChecker {
     static let shared = UpdateChecker()
 
-    private let repo = "Alex375/port-watch"
-    private let apiURL: URL
+    private let apiURL = URL(string: "https://api.github.com/repos/\(UpdateVerifier.repository)/releases/latest")!
 
     var latestVersion: String? = nil
     var updateAvailable: Bool = false
     var isChecking: Bool = false
     var isDownloading: Bool = false
     var downloadProgress: Double = 0
+    /// Outcome of the last *check* for a new version.
     var error: String? = nil
+    /// Why the last *installation* failed. Kept apart from `error` so a background check can't
+    /// erase it: it stays until the user tries again.
+    ///
+    /// Also set at launch when the helper script had to give up: it reopens the app with
+    /// `-updateInstallFailed YES`, which UserDefaults exposes for that launch only.
+    var installError: String? = UserDefaults.standard.bool(forKey: "updateInstallFailed")
+        ? "Update failed: the new version could not be copied. The previous version was kept." : nil
 
     var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -25,7 +32,6 @@ final class UpdateChecker {
     private var checkTask: Task<Void, Never>?
 
     private init() {
-        apiURL = URL(string: "https://api.github.com/repos/Alex375/port-watch/releases/latest")!
         startPeriodicChecks()
     }
 
@@ -84,144 +90,176 @@ final class UpdateChecker {
                 return
             }
 
-            // Strip leading "v" from tag
-            let remoteVersion = tagName.hasPrefix("v") ? String(tagName.dropFirst()) : tagName
-            latestVersion = remoteVersion
-
-            if isNewer(remote: remoteVersion, local: currentVersion) {
-                updateAvailable = true
-            } else {
+            guard let remoteVersion = UpdateVerifier.version(fromTag: tagName) else {
+                error = "Ignored a release with an invalid version number (\(tagName))"
                 updateAvailable = false
+                return
             }
+            latestVersion = remoteVersion
+            updateAvailable = UpdateVerifier.isNewer(remote: remoteVersion, local: currentVersion)
         } catch {
             self.error = "Network error: \(error.localizedDescription)"
         }
     }
 
-    /// Download and install the update.
+    /// Download, verify and install the update. Nothing is unpacked or executed before
+    /// `UpdateVerifier` has accepted the archive's signature.
     func performUpdate() async {
         guard !isDownloading else { return }
         isDownloading = true
         downloadProgress = 0
-        error = nil
+        installError = nil
 
         defer { isDownloading = false }
 
+        // Private (0700) working directory, removed by the helper script, or below on failure.
+        let workDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PortWatch-update-\(UUID().uuidString)", isDirectory: true)
+
         do {
-            // 1. Get release assets
+            let currentApp = Bundle.main.bundleURL
+            try Self.checkReplaceable(currentApp)
+
+            // 1. Find the release and make sure it's worth downloading
             var request = URLRequest(url: apiURL)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (data, response) = try await URLSession.shared.data(for: request)
+            try Self.checkHTTPStatus(response)
+            let release = try Self.parseRelease(data, currentVersion: currentVersion)
 
-            let (data, _) = try await URLSession.shared.data(for: request)
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let assets = json["assets"] as? [[String: Any]] else {
-                error = "Failed to parse release assets"
-                return
-            }
-
-            // Find the .zip asset
-            guard let zipAsset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".zip") == true }),
-                  let downloadURLString = zipAsset["browser_download_url"] as? String,
-                  let downloadURL = URL(string: downloadURLString) else {
-                error = "No .zip file found in release"
-                return
-            }
-
-            // 2. Download to temp
+            // 2. Download the signature and the archive
+            try FileManager.default.createDirectory(
+                at: workDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+            )
             downloadProgress = 0.1
-            let (zipFileURL, _) = try await URLSession.shared.download(from: downloadURL)
+            let (signatureFile, signatureResponse) = try await URLSession.shared.data(from: release.signatureURL)
+            try Self.checkHTTPStatus(signatureResponse)
+            let (downloadedURL, archiveResponse) = try await URLSession.shared.download(from: release.archiveURL)
+            try Self.checkHTTPStatus(archiveResponse)
+            let archiveURL = workDir.appendingPathComponent(UpdateVerifier.archiveAssetName)
+            try FileManager.default.moveItem(at: downloadedURL, to: archiveURL)
             downloadProgress = 0.6
 
-            // 3. Unzip
-            let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("PortWatch-update-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-
-            let unzipProcess = Process()
-            unzipProcess.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-            unzipProcess.arguments = ["-o", zipFileURL.path, "-d", tempDir.path]
-            unzipProcess.standardOutput = Pipe()
-            unzipProcess.standardError = Pipe()
-            try unzipProcess.run()
-            unzipProcess.waitUntilExit()
-
-            guard unzipProcess.terminationStatus == 0 else {
-                error = "Failed to unzip update"
-                return
-            }
-            downloadProgress = 0.8
-
-            // 4. Find the .app in the extracted files
-            let contents = try FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil)
-            guard let newAppURL = contents.first(where: { $0.lastPathComponent.hasSuffix(".app") }) else {
-                error = "No .app found in update archive"
-                return
-            }
-
-            // 5. Write the update script and launch it
-            let currentAppPath = Bundle.main.bundlePath
-            let scriptContent = """
-            #!/bin/bash
-            # PortWatch auto-update script
-            APP_PID=\(ProcessInfo.processInfo.processIdentifier)
-            NEW_APP="\(newAppURL.path)"
-            CURRENT_APP="\(currentAppPath)"
-
-            # Wait for the app to quit
-            while kill -0 $APP_PID 2>/dev/null; do
-                sleep 0.5
-            done
-
-            # Replace the app
-            rm -rf "$CURRENT_APP"
-            cp -R "$NEW_APP" "$CURRENT_APP"
-
-            # Relaunch
-            open "$CURRENT_APP"
-
-            # Cleanup
-            rm -rf "\(tempDir.path)"
-            rm -- "$0"
-            """
-
-            let scriptURL = FileManager.default.temporaryDirectory.appendingPathComponent("portwatch-update.sh")
-            try scriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
-
-            // Make executable
-            let chmod = Process()
-            chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
-            chmod.arguments = ["+x", scriptURL.path]
-            try chmod.run()
-            chmod.waitUntilExit()
-
+            // 3. Verify, then unpack
+            let version = release.version
+            let newApp = try await Task.detached(priority: .userInitiated) {
+                try UpdateVerifier.verifyAndExtract(
+                    archiveURL: archiveURL, signatureFile: signatureFile, version: version, into: workDir
+                )
+            }.value
             downloadProgress = 1.0
 
-            // 6. Launch the script and quit
-            let launcher = Process()
-            launcher.executableURL = URL(fileURLWithPath: "/bin/bash")
-            launcher.arguments = [scriptURL.path]
-            try launcher.run()
+            // 4. Hand over to the helper script and quit
+            let helper = Process()
+            helper.executableURL = URL(fileURLWithPath: "/bin/bash")
+            helper.arguments = Self.installArguments(
+                pid: ProcessInfo.processInfo.processIdentifier,
+                newApp: newApp.path, currentApp: currentApp.path, workDir: workDir.path
+            )
+            try helper.run()
 
-            // Quit the app — the script will replace and relaunch
             NSApplication.shared.terminate(nil)
-
         } catch {
-            self.error = "Update failed: \(error.localizedDescription)"
+            try? FileManager.default.removeItem(at: workDir)
+            installError = "Update failed: \(error.localizedDescription)"
         }
     }
 
-    // MARK: - Version comparison
+    // MARK: - Update steps
 
-    /// Returns true if remote version is newer than local.
-    private func isNewer(remote: String, local: String) -> Bool {
-        let r = remote.split(separator: ".").compactMap { Int($0) }
-        let l = local.split(separator: ".").compactMap { Int($0) }
-        let maxLen = max(r.count, l.count)
-        for i in 0..<maxLen {
-            let rv = i < r.count ? r[i] : 0
-            let lv = i < l.count ? l[i] : 0
-            if rv > lv { return true }
-            if rv < lv { return false }
+    struct Release: Equatable {
+        let version: String
+        let archiveURL: URL
+        let signatureURL: URL
+    }
+
+    enum UpdateError: LocalizedError, Equatable {
+        case http(Int)
+        case unreadableRelease
+        case readOnlyLocation
+        case notPermitted(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .http(let status): return "GitHub answered HTTP \(status)."
+            case .unreadableRelease: return "the release information is unreadable."
+            case .readOnlyLocation:
+                return "PortWatch is running from a read-only location. Move it to Applications, reopen it and try again."
+            case .notPermitted(let folder):
+                return "this account may not replace PortWatch in \(folder). Update it from the account that installed it."
+            }
         }
-        return false
+    }
+
+    /// Read a `releases/latest` response. Throws unless it's a newer version that ships both
+    /// the archive and its signature.
+    nonisolated static func parseRelease(_ data: Data, currentVersion: String) throws -> Release {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = json["tag_name"] as? String,
+              let assets = json["assets"] as? [[String: Any]]
+        else { throw UpdateError.unreadableRelease }
+
+        guard let version = UpdateVerifier.version(fromTag: tag) else {
+            throw UpdateVerifier.Failure.invalidVersion(tag)
+        }
+        guard UpdateVerifier.isNewer(remote: version, local: currentVersion) else {
+            throw UpdateVerifier.Failure.notNewer(remote: version, local: currentVersion)
+        }
+        let names = Set(assets.compactMap { $0["name"] as? String })
+        for name in [UpdateVerifier.archiveAssetName, UpdateVerifier.signatureAssetName] where !names.contains(name) {
+            throw UpdateVerifier.Failure.missingAsset(name)
+        }
+        return Release(
+            version: version,
+            archiveURL: UpdateVerifier.downloadURL(tag: tag, asset: UpdateVerifier.archiveAssetName),
+            signatureURL: UpdateVerifier.downloadURL(tag: tag, asset: UpdateVerifier.signatureAssetName)
+        )
+    }
+
+    nonisolated private static func checkHTTPStatus(_ response: URLResponse) throws {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw UpdateError.http(status) }
+    }
+
+    /// Fail while the app can still report it, rather than in the helper script after quitting.
+    /// Catches read-only locations, including Gatekeeper's translocated copies.
+    nonisolated private static func checkReplaceable(_ app: URL) throws {
+        let parent = app.deletingLastPathComponent()
+        let isReadOnly = try? parent.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly
+        guard isReadOnly != true, !app.path.contains("/AppTranslocation/") else {
+            throw UpdateError.readOnlyLocation
+        }
+        guard FileManager.default.isWritableFile(atPath: parent.path),
+              FileManager.default.isWritableFile(atPath: app.path)
+        else { throw UpdateError.notPermitted(parent.path) }
+    }
+
+    /// Swaps the app once PortWatch has quit. The new version is first copied next to the current
+    /// one, so the installed app is only ever touched by renames within its own folder: a failed
+    /// copy (full disk, other volume) leaves it intact.
+    ///
+    /// Passed inline to bash with paths as positional arguments: nothing on disk to tamper with
+    /// and no path is ever interpreted as shell code.
+    nonisolated static let installScript = """
+    pid="$1"; new_app="$2"; current_app="$3"; work_dir="$4"
+    staged="$current_app.new"; previous="$current_app.old"; installed=no
+    while kill -0 "$pid" 2>/dev/null; do sleep 0.5; done
+    if rm -rf "$staged" "$previous" && cp -R "$new_app" "$staged" && mv "$current_app" "$previous"; then
+        if mv "$staged" "$current_app"; then installed=yes; else mv "$previous" "$current_app"; fi
+    fi
+    if [ "$installed" = yes ]; then
+        open "$current_app"
+    else
+        open "$current_app" --args -updateInstallFailed YES
+    fi
+    rm -rf "$staged" "$work_dir"
+    [ -d "$current_app" ] && rm -rf "$previous"
+    """
+
+    nonisolated static func installArguments(
+        pid: Int32, newApp: String, currentApp: String, workDir: String
+    ) -> [String] {
+        ["-c", installScript, "portwatch-update", "\(pid)", newApp, currentApp, workDir]
     }
 }

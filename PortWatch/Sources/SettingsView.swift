@@ -496,6 +496,9 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var updateStatusLine: some View {
+        if let installError = updater.installError {
+            statusLine(icon: "exclamationmark.circle.fill", text: installError, color: .red)
+        }
         if let err = updater.error {
             statusLine(icon: "exclamationmark.circle.fill", text: err, color: .red)
         } else if updater.updateAvailable, let v = updater.latestVersion {

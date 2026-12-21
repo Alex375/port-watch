@@ -258,6 +258,13 @@ struct MenuContentView: View {
                     Text("v\(version)")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
+                    // A refused update must be visible where the user clicked, not only in Settings.
+                    if let error = updater.installError {
+                        Text(error)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 8)
                 if updater.isDownloading {
