@@ -56,7 +56,6 @@
 "project.other" = "Other";
 
 "settings.language" = "Language";
-"settings.languageCaption" = "Choose the language used by PortWatch.";
 "settings.monitoring" = "Monitoring";
 "settings.cpuAlert" = "CPU alert";
 "settings.ramAlert" = "RAM alert";
@@ -173,4 +172,44 @@
 "report.projectLaunched.one" = "{project}: launched {count} process";
 "report.projectLaunched.other" = "{project}: launched {count} processes";
 "report.projectLaunchTimedOut" = "{project}: launched {total}, but :{missing} did not come up within {budget}s";
+"report.killRestarted" = "Stopped {process} (:{port}, PID {pid}), but the port is still listening under PID {newpid} — it was relaunched automatically (for example by launchd or Homebrew services).";
+"report.groupStopRestarted" = "{project}: processes were signalled, but port :{port} is listening again under PID {newpid} — an auto-restarted service (for example launchd or Homebrew services) is still running.";
+"grouping.stopGroupTitle" = "Stop all processes in “{name}”?";
+"grouping.stopGroupPrompt" = "This list contains {count} process(es), including a shared service or members of a custom list. Stopping them affects every other list that shares them.";
+"grouping.stopGroupConfirm" = "Stop All";
+"settings.startup" = "Startup";
+"settings.launchAtLogin" = "Launch at login";
+"settings.launchAtLoginApproval" = "Registration was accepted, but macOS still needs your approval in System Settings → General → Login Items.";
 "report.projectLaunchPartial" = "{project}: launched {success}/{total}, {failed} failed\n{failures}";
+
+"settings.grouping" = "Port list grouping";
+"grouping.mode.byApp" = "By source";
+"grouping.mode.byType" = "By role";
+"settings.groupSort" = "List order";
+"grouping.sort.auto" = "Automatic";
+"grouping.sort.nameAsc" = "Name A → Z";
+"grouping.sort.nameDesc" = "Name Z → A";
+"grouping.sort.countDesc" = "Most ports first";
+"grouping.expandHelp" = "Click to expand";
+"grouping.collapseHelp" = "Click to collapse";
+"grouping.unclassified" = "Unclassified";
+"grouping.source.homebrew" = "Homebrew";
+"grouping.source.system" = "System";
+"row.membership" = "Show in lists";
+"row.membershipReset" = "Restore automatic membership";
+"row.shared" = "Shared";
+"row.sharedHelp" = "This service is shown in several lists. Stopping it affects every list that shares it.";
+"row.sharedWarning" = "This is a shared service. Stopping it will affect every project or list that uses it.";
+
+"row.membershipNew" = "New list…";
+"row.membershipDelete" = "Delete a custom list";
+"row.role" = "Role";
+"row.roleReset" = "Restore automatic role";
+"row.roleHint" = "A role chosen here overrides keyword detection for this service.";
+"grouping.newListTitle" = "New list";
+"grouping.newListPrompt" = "Name this list to group running ports however you like. Services that are not running are not shown.";
+"grouping.newListPlaceholder" = "List name";
+"grouping.create" = "Create";
+"grouping.delete" = "Delete";
+"grouping.deleteListTitle" = "Delete “{name}”?";
+"grouping.deleteListPrompt" = "Services assigned only to this list return to automatic attribution.";

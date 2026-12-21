@@ -56,7 +56,6 @@
 "project.other" = "其他";
 
 "settings.language" = "语言";
-"settings.languageCaption" = "选择 PortWatch 界面使用的语言。";
 "settings.monitoring" = "监控";
 "settings.cpuAlert" = "CPU 告警阈值";
 "settings.ramAlert" = "内存告警阈值";
@@ -173,4 +172,44 @@
 "report.projectLaunched.one" = "{project}：已启动 {count} 个进程";
 "report.projectLaunched.other" = "{project}：已启动 {count} 个进程";
 "report.projectLaunchTimedOut" = "{project}：已启动 {total} 个进程，但端口 :{missing} 未在 {budget} 秒内就绪";
+"report.killRestarted" = "已结束 {process}（:{port}，PID {pid}），但端口仍被监听（新 PID {newpid}）——服务被自动重新拉起（例如 launchd 或 Homebrew services）。";
+"report.groupStopRestarted" = "{project}：已向进程发出停止信号，但端口 :{port} 又被新 PID {newpid} 监听——被自动重启的服务（例如 launchd 或 Homebrew services）仍在运行。";
+"grouping.stopGroupTitle" = "停止“{name}”中的全部进程？";
+"grouping.stopGroupPrompt" = "该列表包含 {count} 个进程，其中有共享服务或自定义列表成员；停止它们会影响所有共享这些服务的其他列表。";
+"grouping.stopGroupConfirm" = "全部停止";
+"settings.startup" = "启动";
+"settings.launchAtLogin" = "开机自动启动";
+"settings.launchAtLoginApproval" = "系统已接受注册，但还需要在「系统设置 → 通用 → 登录项」中允许 PortWatch。";
 "report.projectLaunchPartial" = "{project}：已启动 {success}/{total} 个，失败 {failed} 个\n{failures}";
+
+"settings.grouping" = "端口列表分组";
+"grouping.mode.byApp" = "按来源列表展示";
+"grouping.mode.byType" = "按角色列表展示";
+"settings.groupSort" = "列表排序";
+"grouping.sort.auto" = "自动";
+"grouping.sort.nameAsc" = "名称 A → Z";
+"grouping.sort.nameDesc" = "名称 Z → A";
+"grouping.sort.countDesc" = "端口数量从多到少";
+"grouping.expandHelp" = "点击展开";
+"grouping.collapseHelp" = "点击收起";
+"grouping.unclassified" = "未分类";
+"grouping.source.homebrew" = "Homebrew";
+"grouping.source.system" = "系统";
+"row.membership" = "归属列表";
+"row.membershipReset" = "恢复自动归属";
+"row.shared" = "共享";
+"row.sharedHelp" = "该服务显示在多个列表中，停止它会影响所有共享它的列表。";
+"row.sharedWarning" = "这是共享服务。停止它会影响所有使用它的项目或列表。";
+
+"row.membershipNew" = "新建列表…";
+"row.membershipDelete" = "删除自定义列表";
+"row.role" = "角色";
+"row.roleReset" = "恢复自动角色";
+"row.roleHint" = "在这里选择的角色会覆盖此服务的关键词自动识别。";
+"grouping.newListTitle" = "新建列表";
+"grouping.newListPrompt" = "为这个列表命名，用来自定义归类正在监听的端口。未运行的服务不会显示在前台列表。";
+"grouping.newListPlaceholder" = "列表名称";
+"grouping.create" = "创建";
+"grouping.delete" = "删除";
+"grouping.deleteListTitle" = "删除“{name}”？";
+"grouping.deleteListPrompt" = "只归属这个列表的服务会恢复为自动归属。";

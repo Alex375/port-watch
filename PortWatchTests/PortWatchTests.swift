@@ -3116,3 +3116,266 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.resolve(error, language: .english, bundle: bundle), "GitHub API error (HTTP 403)")
     }
 }
+
+// MARK: - Port Grouping Tests
+
+final class PortGroupingTests: XCTestCase {
+
+    private func entry(
+        port: UInt16,
+        name: String,
+        path: String,
+        projectName: String = "Other",
+        projectKey: String = "other:test",
+        cwd: String = "",
+        role: String? = nil,
+        containerID: String? = nil
+    ) -> PortEntry {
+        PortEntry(
+            id: "\(port)-1", port: port, pid: 1, ppid: 0,
+            processName: name, processPath: path, commandLine: "",
+            arguments: [], environment: [:], cwd: cwd,
+            tcpState: .listen, processStartTime: Date(),
+            residentMemoryBytes: 0, totalCPUTimeNs: 0,
+            projectName: projectName, worktreeName: nil,
+            projectKey: projectKey, dockerContainerID: containerID,
+            roleLabel: role, roleIcon: nil
+        )
+    }
+
+    private func display(_ e: PortEntry) -> PortEntryDisplay {
+        PortEntryDisplay(entry: e, cpuPercent: nil, isZombie: false)
+    }
+
+    func testDetectsDesktopAppAndNestedHelperAsTheSameApp() {
+        let app = entry(port: 4000, name: "DSH", path: "/Applications/DeepSeek Harness.app/Contents/MacOS/DSH")
+        let helper = entry(port: 4001, name: "Helper", path: "/Applications/DeepSeek Harness.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper")
+        XCTAssertEqual(PortGrouping.appBundleName(forPath: app.processPath), "DeepSeek Harness")
+        XCTAssertEqual(PortGrouping.source(for: app), PortSource(kind: .app, name: "DeepSeek Harness", id: "app:/Applications/DeepSeek Harness.app", bundlePath: "/Applications/DeepSeek Harness.app"))
+        XCTAssertEqual(PortGrouping.source(for: helper).id, "app:/Applications/DeepSeek Harness.app")
+    }
+
+    func testProjectRuntimeInstalledByHomebrewBelongsToProject() {
+        let node = entry(
+            port: 3000, name: "node",
+            path: "/opt/homebrew/Cellar/node/22/bin/node",
+            projectName: "MyAPI", projectKey: "/Users/test/MyAPI", cwd: "/Users/test/MyAPI"
+        )
+        XCTAssertEqual(PortGrouping.source(for: node), PortSource(kind: .project, name: "MyAPI", id: "project:/Users/test/MyAPI"))
+    }
+
+    func testHomebrewPythonRuntimeBundleFallsThroughToProject() {
+        let python = entry(
+            port: 18731, name: "Python",
+            path: "/opt/homebrew/Cellar/python@3.14/3.14.11/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python",
+            projectName: "orders-api", projectKey: "/Users/test/orders-api", cwd: "/Users/test/orders-api"
+        )
+        XCTAssertEqual(PortGrouping.source(for: python), PortSource(kind: .project, name: "orders-api", id: "project:/Users/test/orders-api"))
+    }
+
+    func testHomebrewServiceSystemDaemonAndOtherAreSeparateSources() {
+        let pg = entry(port: 5432, name: "postgres", path: "/opt/homebrew/opt/postgresql@17/bin/postgres", projectName: "PostgreSQL", projectKey: "known:PostgreSQL")
+        let daemon = entry(port: 22, name: "sshd", path: "/usr/libexec/sshd")
+        let unknown = entry(port: 9999, name: "mystery", path: "/private/tmp/mystery")
+        XCTAssertEqual(PortGrouping.source(for: pg).kind, .homebrew)
+        XCTAssertEqual(PortGrouping.source(for: daemon).kind, .system)
+        XCTAssertEqual(PortGrouping.source(for: unknown).kind, .other)
+        XCTAssertNotEqual(PortGrouping.source(for: pg).id, PortGrouping.source(for: daemon).id)
+    }
+
+    func testDockerContainerKeepsItsOwnGroup() {
+        let c = entry(port: 5432, name: "docker", path: "/usr/local/bin/docker", projectName: "Docker: orders-db", projectKey: "docker:abc123", containerID: "abc123")
+        XCTAssertEqual(PortGrouping.source(for: c), PortSource(kind: .docker, name: "orders-db", id: "docker:abc123"))
+    }
+
+    func testByAppGroupsSourcesAndKeepsOtherLast() {
+        let displays = [
+            display(entry(port: 4000, name: "DSH", path: "/Applications/DeepSeek Harness.app/Contents/MacOS/DSH")),
+            display(entry(port: 5432, name: "postgres", path: "/opt/homebrew/opt/postgresql@17/bin/postgres", projectName: "PostgreSQL", projectKey: "known:PostgreSQL")),
+            display(entry(port: 6379, name: "redis-server", path: "/opt/homebrew/bin/redis-server", projectName: "Redis", projectKey: "known:Redis")),
+            display(entry(port: 22, name: "sshd", path: "/usr/libexec/sshd")),
+            display(entry(port: 9999, name: "mystery", path: "/private/tmp/mystery")),
+        ]
+        let groups = PortGrouping.groups(for: displays, mode: .byApp, manualMemberships: [:])
+        let titles = groups.map(\.projectName)
+        XCTAssertTrue(titles.contains("DeepSeek Harness"))
+        XCTAssertTrue(titles.contains("Homebrew"))
+        XCTAssertTrue(titles.contains("System"))
+        XCTAssertTrue(titles.contains("Other"))
+        XCTAssertEqual(groups.last?.projectName, "Other")
+        let homebrew = groups.first { $0.projectName == "Homebrew" }
+        XCTAssertEqual(Set(homebrew?.entries.map(\.id) ?? []), ["5432-1", "6379-1"])
+        XCTAssertEqual(groups.reduce(0) { $0 + $1.entries.count }, displays.count)
+    }
+
+    func testByTypeGroupsByRoleAndPutsUnclassifiedLast() {
+        let displays = [
+            display(entry(port: 3000, name: "vite", path: "/usr/local/bin/vite", projectName: "Shop", projectKey: "/Users/test/Shop", role: "Front")),
+            display(entry(port: 5432, name: "postgres", path: "/opt/homebrew/bin/postgres", projectName: "PostgreSQL", projectKey: "known:PostgreSQL", role: "DB")),
+            display(entry(port: 8080, name: "node", path: "/opt/homebrew/bin/node", projectName: "Shop", projectKey: "/Users/test/Shop", role: "Back")),
+            display(entry(port: 9999, name: "mystery", path: "/private/tmp/mystery")),
+        ]
+        let groups = PortGrouping.groups(for: displays, mode: .byType, manualMemberships: [:])
+        XCTAssertEqual(groups.map(\.projectName), ["Front", "Back", "DB", "Other"])
+        XCTAssertEqual(groups.last?.kind, .unclassified)
+        XCTAssertTrue(groups.allSatisfy { $0.entries.count == 1 })
+    }
+
+    func testManualMembershipCanMoveAServiceAndShareItAcrossProjects() {
+        let pg = display(entry(port: 5432, name: "postgres", path: "/opt/homebrew/bin/postgres", projectName: "PostgreSQL", projectKey: "known:PostgreSQL"))
+        let api = display(entry(port: 3000, name: "node", path: "/opt/homebrew/bin/node", projectName: "API", projectKey: "/Users/test/API", cwd: "/Users/test/API"))
+        let web = display(entry(port: 5173, name: "node", path: "/opt/homebrew/bin/node", projectName: "Web", projectKey: "/Users/test/Web", cwd: "/Users/test/Web"))
+        let apiID = PortGrouping.source(for: api.entry).id
+        let webID = PortGrouping.source(for: web.entry).id
+
+        var manual = PortGrouping.togglingMembership(groupID: apiID, for: pg, manualMemberships: [:])
+        XCTAssertTrue(PortGrouping.isShared(pg.entry, manualMemberships: manual))
+        manual = PortGrouping.togglingMembership(groupID: webID, for: pg, manualMemberships: manual)
+
+        let groups = PortGrouping.groups(for: [pg, api, web], mode: .byApp, manualMemberships: manual)
+        let byName = Dictionary(uniqueKeysWithValues: groups.map { ($0.projectName, Set($0.entries.map(\.id))) })
+        let homebrewID = PortGrouping.source(for: pg.entry).id
+        XCTAssertEqual(byName["API"], ["3000-1", "5432-1"])
+        XCTAssertEqual(byName["Web"], ["5173-1", "5432-1"])
+        // Manual sharing keeps the real source too: the shared service stays visible
+        // under Homebrew while also being listed under each associated project.
+        XCTAssertEqual(byName["Homebrew"], ["5432-1"])
+        // Same listener in three lists, but only one underlying row / unique id.
+        XCTAssertEqual(groups.reduce(0) { $0 + $1.entries.count }, 5)
+        XCTAssertEqual(Set(groups.flatMap { $0.entries.map(\.id) }).count, 3)
+
+        // Turning Web back off leaves API + the real source; turning API off restores pure automatic attribution.
+        manual = PortGrouping.togglingMembership(groupID: webID, for: pg, manualMemberships: manual)
+        XCTAssertEqual(manual[PortGrouping.serviceKey(for: pg.entry)], [homebrewID, apiID])
+        manual = PortGrouping.togglingMembership(groupID: apiID, for: pg, manualMemberships: manual)
+        XCTAssertNil(manual[PortGrouping.serviceKey(for: pg.entry)])
+    }
+
+    func testManualMembershipKeepsNonRunningProjectAndResets() {
+        let pg = display(entry(port: 5432, name: "postgres", path: "/opt/homebrew/bin/postgres", projectName: "PostgreSQL", projectKey: "known:PostgreSQL"))
+        let dormant = "project:/Users/test/Dormant"
+        var manual = PortGrouping.togglingMembership(groupID: dormant, for: pg, manualMemberships: [:])
+        var groups = PortGrouping.groups(for: [pg], mode: .byApp, manualMemberships: manual)
+        let bucket = groups.first { $0.projectName == "Dormant" }
+        XCTAssertEqual(bucket?.entries.map(\.id), ["5432-1"])
+        XCTAssertEqual(groups.first { $0.projectName == "Homebrew" }?.entries.map(\.id), ["5432-1"])
+        XCTAssertTrue(PortGrouping.isShared(pg.entry, manualMemberships: manual))
+        // Role view is the upstream-compatible view and ignores source memberships.
+        groups = PortGrouping.groups(for: [pg], mode: .byType, manualMemberships: manual)
+        XCTAssertEqual(groups.map(\.kind), [.unclassified])
+        manual = PortGrouping.resettingMembership(for: pg, manualMemberships: manual)
+        XCTAssertTrue(manual.isEmpty)
+    }
+
+    func testMembershipOptionsStartFromAutomaticSourceAndIncludeStoredTargets() {
+        let pg = display(entry(port: 5432, name: "postgres", path: "/opt/homebrew/bin/postgres", projectName: "PostgreSQL", projectKey: "known:PostgreSQL"))
+        let api = display(entry(port: 3000, name: "node", path: "/opt/homebrew/bin/node", projectName: "API", projectKey: "/Users/test/API"))
+        let autoOptions = PortGrouping.membershipOptions(for: pg, among: [pg, api], manualMemberships: [:])
+        XCTAssertEqual(Set(autoOptions.filter(\.isMember).map(\.id)), ["homebrew"])
+        let apiID = PortGrouping.source(for: api.entry).id
+        let manual = PortGrouping.togglingMembership(groupID: apiID, for: pg, manualMemberships: [:])
+        let options = PortGrouping.membershipOptions(for: pg, among: [pg, api], manualMemberships: manual)
+        XCTAssertEqual(Set(options.filter(\.isMember).map(\.id)), ["homebrew", apiID])
+    }
+
+    func testServiceKeyIgnoresPIDButDistinguishesPortAndProcess() {
+        let a = entry(port: 5432, name: "postgres", path: "/opt/homebrew/bin/postgres")
+        let same = entry(port: 5432, name: "postgres", path: "/opt/homebrew/bin/postgres")
+        let other = entry(port: 3306, name: "mysqld", path: "/opt/homebrew/bin/mysqld")
+        XCTAssertEqual(PortGrouping.serviceKey(for: a), PortGrouping.serviceKey(for: same))
+        XCTAssertNotEqual(PortGrouping.serviceKey(for: a), PortGrouping.serviceKey(for: other))
+    }
+
+    func testProjectManifestRootDetectedWithoutGit() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("PortWatchGrouping-\(UUID().uuidString)")
+        let src = root.appendingPathComponent("src")
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        FileManager.default.createFile(atPath: root.appendingPathComponent("package.json").path, contents: Data("{}".utf8))
+        let info = ProjectDetector.detectProject(cwd: src.path, port: 65533, processName: "node")
+        XCTAssertEqual(info.name, root.lastPathComponent)
+        XCTAssertEqual(info.key, root.path)
+    }
+
+    func testBundledCLIHelperBelongsToOwningAppNotDesktopProfileFolder() {
+        // cloudflared runs from ~/.dsh/... with cwd ~/.dsh/profiles/desktop, but its
+        // parent process lives inside the DSH app bundle.
+        var helper = entry(
+            port: 20241, name: "cloudflared",
+            path: "/Users/test/.dsh/cloudflared/2026.11.0/darwin-arm64/cloudflared",
+            projectName: "desktop", projectKey: "/Users/test/.dsh/profiles/desktop",
+            cwd: "/Users/test/.dsh/profiles/desktop"
+        )
+        helper.owningAppBundlePath = "/Applications/DeepSeek Harness.app"
+        let source = PortGrouping.source(for: helper)
+        XCTAssertEqual(source.kind, .app)
+        XCTAssertEqual(source.name, "DeepSeek Harness")
+        XCTAssertEqual(source.bundlePath, "/Applications/DeepSeek Harness.app")
+    }
+
+    func testHiddenAppProfileIsNotDetectedAsProjectByManifestFallback() throws {
+        let profile = FileManager.default.temporaryDirectory.appendingPathComponent(".portwatch-hidden-\(UUID().uuidString)/profiles/desktop")
+        try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: profile.deletingLastPathComponent().deletingLastPathComponent()) }
+        FileManager.default.createFile(atPath: profile.appendingPathComponent("package.json").path, contents: Data("{}".utf8))
+        let info = ProjectDetector.detectProject(cwd: profile.path, port: 65534, processName: "cloudflared")
+        XCTAssertEqual(info.name, "Other")
+    }
+
+    func testCustomListsPersistEmptyStayVisibleAndDeleteCleansRules() {
+        let pg = display(entry(port: 5432, name: "postgres", path: "/opt/homebrew/bin/postgres", projectName: "PostgreSQL", projectKey: "known:PostgreSQL"))
+        let list = PortCustomList(id: "L1", title: "个人数据库")
+        var manual = PortGrouping.togglingMembership(groupID: "custom:L1", for: pg, manualMemberships: [:])
+        manual = PortGrouping.togglingMembership(groupID: "homebrew", for: pg, manualMemberships: manual)
+        // Keep only the custom list, then delete it: service returns to automatic attribution.
+        XCTAssertEqual(manual[PortGrouping.serviceKey(for: pg.entry)], ["custom:L1"])
+        var groups = PortGrouping.groups(for: [pg], mode: .byApp, manualMemberships: manual, customLists: [list])
+        XCTAssertEqual(groups.first { $0.kind == .custom }?.projectName, "个人数据库")
+        XCTAssertEqual(groups.first { $0.kind == .custom }?.entries.map(\.id), ["5432-1"])
+        // Stopped services are not shown in the foreground list; the rule stays in preferences.
+        groups = PortGrouping.groups(for: [], mode: .byApp, manualMemberships: manual, customLists: [list])
+        XCTAssertTrue(groups.isEmpty)
+        // When the service runs again it reappears in the custom list.
+        XCTAssertEqual(PortGrouping.groups(for: [pg], mode: .byApp, manualMemberships: manual, customLists: [list]).map(\.projectName), ["个人数据库"])
+        manual = PortGrouping.deletingCustomList(id: "L1", manualMemberships: manual)
+        XCTAssertTrue(manual.isEmpty)
+        XCTAssertEqual(PortGrouping.source(for: pg.entry).kind, .homebrew)
+    }
+
+    func testSameNamedProjectsAndAppsKeepDistinctStableGroupIDs() {
+        let a = display(entry(port: 3000, name: "node", path: "/opt/homebrew/bin/node", projectName: "api", projectKey: "/work/one/api"))
+        let b = display(entry(port: 4000, name: "node", path: "/opt/homebrew/bin/node", projectName: "api", projectKey: "/work/two/api"))
+        let app1 = PortGrouping.source(for: entry(port: 5000, name: "Helper", path: "/Applications/Tool.app/Contents/MacOS/Tool"))
+        let app2 = PortGrouping.source(for: entry(port: 5001, name: "Helper", path: "/Users/test/Applications/Tool.app/Contents/MacOS/Tool"))
+        XCTAssertNotEqual(app1.id, app2.id)
+        XCTAssertEqual(app1.name, app2.name)
+        let groups = PortGrouping.groups(for: [a, b], mode: .byApp, manualMemberships: [:])
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertEqual(Set(groups.map(\.id)), ["project:/work/one/api", "project:/work/two/api"])
+        XCTAssertEqual(Set(groups.map(\.projectName)), ["api"])
+    }
+
+    func testGroupSortModes() {
+        let a = display(entry(port: 4000, name: "DSH", path: "/Applications/Zeta.app/Contents/MacOS/Zeta"))
+        let b = display(entry(port: 3000, name: "node", path: "/usr/local/bin/node", projectName: "Alpha", projectKey: "/Users/test/Alpha"))
+        let c = display(entry(port: 3001, name: "node", path: "/usr/local/bin/node", projectName: "Alpha", projectKey: "/Users/test/Alpha"))
+        let auto = PortGrouping.groups(for: [a, b, c], mode: .byApp, manualMemberships: [:])
+        XCTAssertEqual(PortGrouping.groups(for: [a, b, c], mode: .byApp, manualMemberships: [:], sortMode: .automatic).map(\.projectName), auto.map(\.projectName))
+        XCTAssertEqual(PortGrouping.groups(for: [a, b, c], mode: .byApp, manualMemberships: [:], sortMode: .nameAscending).map(\.projectName), ["Alpha", "Zeta"])
+        XCTAssertEqual(PortGrouping.groups(for: [a, b, c], mode: .byApp, manualMemberships: [:], sortMode: .nameDescending).map(\.projectName), ["Zeta", "Alpha"])
+        XCTAssertEqual(PortGrouping.groups(for: [a, b, c], mode: .byApp, manualMemberships: [:], sortMode: .countDescending).map(\.projectName), ["Alpha", "Zeta"])
+    }
+
+    func testManualRoleOverridesTypeViewWithoutChangingDetectedRole() {
+        let base = entry(port: 3000, name: "node", path: "/opt/homebrew/bin/node", projectName: "API", projectKey: "/Users/test/API", role: "Front")
+        var d = display(base)
+        d.manualRoleLabel = "DB"
+        XCTAssertEqual(d.effectiveRoleLabel, "DB")
+        XCTAssertEqual(d.effectiveRoleIcon, "externaldrive.fill")
+        XCTAssertEqual(d.entry.roleLabel, "Front", "scan-time detection stays intact for automatic fallback")
+        let groups = PortGrouping.groups(for: [d], mode: .byType, manualMemberships: [:])
+        XCTAssertEqual(groups.map(\.projectName), ["DB"])
+        d.manualRoleLabel = nil
+        XCTAssertEqual(d.effectiveRoleLabel, "Front")
+    }
+}

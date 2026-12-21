@@ -40,7 +40,6 @@ struct MenuContentView: View {
     @State private var isRefreshing = false
     @State private var updater = UpdateChecker.shared
     @State private var language = LanguageSettings.shared
-    @State private var isOtherCollapsed = true
     @State private var isStoppedCollapsed = true
     /// Measured height of the port list content. Drives the ScrollView's frame height explicitly,
     /// so that expanding a row animates the container smoothly instead of oscillating between
@@ -177,7 +176,7 @@ struct MenuContentView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            ForEach(visibleGroups, id: \.projectName) { group in
+                            ForEach(visibleGroups, id: \.id) { group in
                                 projectSection(group)
                             }
                             if !monitor.stoppedGroups.isEmpty && monitor.settings.historyEnabled {
@@ -338,10 +337,34 @@ struct MenuContentView: View {
 
     // MARK: - Project section
 
+    /// Localized heading for a grouping bucket. Proper nouns (projects, apps,
+    /// containers, Homebrew) stay as-is; roles and fallback buckets are translated.
+    private func groupTitle(_ group: ProjectGroup) -> String {
+        switch group.kind {
+        case .role:
+            return L10n.roleName(group.projectName)
+        case .unclassified:
+            return L10n.text("grouping.unclassified")
+        case .homebrew:
+            return L10n.text("grouping.source.homebrew")
+        case .system:
+            return L10n.text("grouping.source.system")
+        case .other:
+            return L10n.projectName("Other")
+        case .app, .project, .docker, .custom:
+            return group.projectName
+        }
+    }
+
     @ViewBuilder
     private func projectSection(_ group: ProjectGroup) -> some View {
-        let isOther = group.projectName == "Other"
+        let isOther = group.kind == .other || group.kind == .unclassified || group.projectName == "Other"
+        // System/Homebrew groups aggregate unrelated daemons; never offer a one-click
+        // mass kill for them. Roles are a read-only view as well.
+        let canStop = !isOther && ![.role, .system, .homebrew].contains(group.kind) && !group.entries.isEmpty
+        let title = groupTitle(group)
         let isKilling = group.entries.contains { monitor.killingPIDs.contains($0.entry.pid) }
+        let isCollapsed = monitor.isGroupCollapsed(group)
         // Inspecting only the first entry is sound because `ProjectDetector`
         // keys Docker projects on `docker:<containerID>` — every entry in a
         // single `ProjectGroup` therefore shares the same `dockerContainerID`.
@@ -350,13 +373,12 @@ struct MenuContentView: View {
         VStack(alignment: .leading, spacing: 6) {
             // Project header — cleaner, more breathing room
             HStack(spacing: 8) {
-                if isOther {
-                    Image(systemName: isOtherCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 12)
-                        .animation(.easeInOut(duration: 0.15), value: isOtherCollapsed)
-                }
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 12)
+                    .animation(.easeInOut(duration: 0.15), value: isCollapsed)
+                    .help(L10n.text(isCollapsed ? "grouping.expandHelp" : "grouping.collapseHelp"))
 
                 if isDocker {
                     Image("DockerLogo")
@@ -364,9 +386,20 @@ struct MenuContentView: View {
                         .scaledToFit()
                         .frame(width: 17, height: 17)
                         .help(L10n.text("common.dockerContainer"))
+                } else if let bundlePath = group.bundlePath, group.kind == .app {
+                    // Real icon of the owning app (also covers CLI helpers launched by it).
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: bundlePath))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 17, height: 17)
+                } else if let icon = groupIcon(group.kind) {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 17, height: 17)
                 }
 
-                Text(L10n.projectName(group.projectName))
+                Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(isOther ? .secondary : .primary)
 
@@ -377,9 +410,24 @@ struct MenuContentView: View {
                     .padding(.vertical, 1)
                     .background(Color.secondary.opacity(0.10), in: Capsule())
 
+                if group.kind == .custom, let id = group.customListID,
+                   let list = monitor.settings.customLists.first(where: { $0.id == id }) {
+                    Button {
+                        monitor.promptDeleteCustomList(list)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L10n.text("row.membershipDelete"))
+                }
+
                 Spacer()
 
-                if !isOther {
+                if canStop {
                     if isKilling {
                         ProgressView()
                             .controlSize(.small)
@@ -389,8 +437,9 @@ struct MenuContentView: View {
                             icon: "power.circle.fill",
                             color: .red.opacity(0.85),
                             size: .system(size: 16),
-                            help: L10n.text("main.stopProjectHelp", ["project": L10n.projectName(group.projectName)])
+                            help: L10n.text("main.stopProjectHelp", ["project": title])
                         ) {
+                            guard monitor.confirmStopProjectIfNeeded(group) else { return }
                             Task { await monitor.stopProject(group) }
                         }
                     }
@@ -399,15 +448,13 @@ struct MenuContentView: View {
             .padding(.vertical, 2)
             .contentShape(Rectangle())
             .onTapGesture {
-                if isOther {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isOtherCollapsed.toggle()
-                    }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    monitor.toggleGroupCollapsed(group)
                 }
             }
 
             // Port entries
-            if !isOther || !isOtherCollapsed {
+            if !isCollapsed {
                 VStack(spacing: 6) {
                     ForEach(group.entries) { display in
                         portRow(display)
@@ -415,6 +462,19 @@ struct MenuContentView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func groupIcon(_ kind: PortGroupKind) -> String? {
+        switch kind {
+        case .app: return "app.fill"
+        case .project: return "folder.fill"
+        case .docker: return nil
+        case .homebrew: return "mug.fill"
+        case .system: return "gearshape.fill"
+        case .other, .unclassified: return nil
+        case .role: return "tag.fill"
+        case .custom: return "list.bullet"
         }
     }
 
@@ -549,9 +609,12 @@ struct MenuContentView: View {
             isConflict: monitor.conflictPorts.contains(display.entry.port),
             isPendingConfirmation: isPending,
             isIgnored: display.isIgnored,
+            isShared: monitor.isSharedService(display),
+            membershipOptions: monitor.membershipOptions(for: display),
+            hasManualMembership: monitor.hasManualMembership(display),
             settings: monitor.settings,
             onKill: {
-                if display.entry.projectName == "Other" {
+                if display.entry.projectName == "Other" || monitor.isSharedService(display) {
                     monitor.pendingKillConfirmation = display
                 } else {
                     Task { await monitor.stopPort(display) }
@@ -577,6 +640,21 @@ struct MenuContentView: View {
             onUnignore: {
                 let name = display.entry.processName
                 Task { await monitor.unignoreProcess(named: name) }
+            },
+            onToggleMembership: { groupID in
+                monitor.toggleMembership(groupID: groupID, for: display)
+            },
+            onResetMembership: {
+                monitor.resetMembership(for: display)
+            },
+            onCreateCustomList: {
+                monitor.promptCreateCustomList(assigning: display)
+            },
+            onSetRole: { role in
+                monitor.setManualRole(role, for: display)
+            },
+            onResetRole: {
+                monitor.setManualRole(nil, for: display)
             }
         )
     }

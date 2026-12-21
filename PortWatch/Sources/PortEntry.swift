@@ -122,6 +122,24 @@ struct PortEntry: Identifiable, Sendable {
     /// SF Symbol for the role.
     let roleIcon: String?
 
+    /// Path of the enclosing user `.app` bundle that this process belongs to —
+    /// either its own executable or an ancestor that spawned it (e.g. DSH's
+    /// bundled cloudflared child). Nil when no user app owns it.
+    var owningAppBundlePath: String? = nil
+
+    /// SF Symbol for a role label, used when a role is assigned manually.
+    static func roleIcon(for label: String) -> String? {
+        switch label {
+        case "Front": return "globe"
+        case "Back": return "server.rack"
+        case "DB": return "externaldrive.fill"
+        case "Cache": return "bolt.horizontal"
+        case "MCP": return "cpu"
+        case "Claude": return "ClaudeLogo"
+        default: return nil
+        }
+    }
+
     /// Build a `LaunchSnapshot` from this entry — used at kill-time to remember how to
     /// relaunch the process later. Environment variables are scrubbed here: the snapshot
     /// set is persisted to UserDefaults plaintext and must never carry raw secrets.
@@ -216,6 +234,15 @@ struct PortEntryDisplay: Identifiable, Sendable {
     /// ignored bucket per row.
     let isIgnored: Bool
 
+    /// Role assigned by the user to this service; takes precedence over the
+    /// keyword-detected `entry.roleLabel` without rewriting scan data.
+    var manualRoleLabel: String? = nil
+
+    var effectiveRoleLabel: String? { manualRoleLabel ?? entry.roleLabel }
+    var effectiveRoleIcon: String? {
+        manualRoleLabel.map(PortEntry.roleIcon(for:)) ?? entry.roleIcon
+    }
+
     init(
         entry: PortEntry,
         cpuPercent: Double?,
@@ -223,7 +250,8 @@ struct PortEntryDisplay: Identifiable, Sendable {
         workerCount: Int = 0,
         workerPIDs: [Int32] = [],
         aggregatedMemoryBytes: UInt64? = nil,
-        isIgnored: Bool = false
+        isIgnored: Bool = false,
+        manualRoleLabel: String? = nil
     ) {
         self.entry = entry
         self.cpuPercent = cpuPercent
@@ -232,6 +260,7 @@ struct PortEntryDisplay: Identifiable, Sendable {
         self.workerPIDs = workerPIDs
         self.aggregatedMemoryBytes = aggregatedMemoryBytes
         self.isIgnored = isIgnored
+        self.manualRoleLabel = manualRoleLabel
     }
 
     var id: String { entry.id }
@@ -250,10 +279,20 @@ struct PortEntryDisplay: Identifiable, Sendable {
     }
 }
 
-/// A group of port entries belonging to the same project.
+/// A list of port entries sharing one display group (a project, an app, a source, or a role).
 struct ProjectGroup: Sendable {
     let projectName: String
     let entries: [PortEntryDisplay]
+    var kind: PortGroupKind = .project
+    /// Enclosing `.app` bundle for app groups; lets the UI show the real app icon.
+    var bundlePath: String? = nil
+    /// Stable UUID of the user-created list when `kind == .custom`.
+    var customListID: String? = nil
+    /// Stable identifier of the bucket (source ID, role key, custom-list UUID);
+    /// display titles can change or collide without affecting identity.
+    var groupID: String? = nil
+    /// Distinguishes a role or source group from a project with the same title.
+    var id: String { groupID ?? "\(kind.rawValue):\(projectName)" }
 }
 
 /// Result of a kill operation shown to the user.

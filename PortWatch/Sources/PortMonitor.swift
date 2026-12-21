@@ -64,19 +64,173 @@ final class PortMonitor {
         groupedEntries(includingIgnored: false)
     }
 
-    /// Group entries by project. Pass `includingIgnored: true` to fold the
-    /// (normally hidden) `ignoredEntries` into the result — the "Show ignored"
-    /// toggle in the UI flips this on (issue #26).
+    /// Group entries for the popover using the selected display mode.
+    /// Pass `includingIgnored: true` to fold the (normally hidden) `ignoredEntries`
+    /// into the result. In the default source view one listener may appear in several
+    /// lists through manual memberships; `entries` and `portCount` still hold it once.
     func groupedEntries(includingIgnored: Bool) -> [ProjectGroup] {
         let allDisplays = includingIgnored ? entries + ignoredEntries : entries
-        let grouped = Dictionary(grouping: allDisplays) { $0.entry.projectName }
-        return grouped.map { ProjectGroup(projectName: $0.key, entries: $0.value) }
-            .sorted { lhs, rhs in
-                // "Other" always goes last
-                if lhs.projectName == "Other" { return false }
-                if rhs.projectName == "Other" { return true }
-                return lhs.projectName.localizedCaseInsensitiveCompare(rhs.projectName) == .orderedAscending
+        return PortGrouping.groups(
+            for: allDisplays,
+            mode: settings.listDisplayMode,
+            manualMemberships: settings.manualMemberships,
+            customLists: settings.customLists,
+            sortMode: settings.groupSortMode
+        )
+    }
+
+    func isGroupCollapsed(_ group: ProjectGroup) -> Bool {
+        settings.collapsedGroups.contains(group.id)
+    }
+
+    func toggleGroupCollapsed(_ group: ProjectGroup) {
+        if let index = settings.collapsedGroups.firstIndex(of: group.id) {
+            settings.collapsedGroups.remove(at: index)
+        } else {
+            settings.collapsedGroups.append(group.id)
+        }
+    }
+
+    func membershipOptions(for display: PortEntryDisplay) -> [PortMembershipOption] {
+        PortGrouping.membershipOptions(
+            for: display,
+            among: entries + ignoredEntries,
+            manualMemberships: settings.manualMemberships,
+            customLists: settings.customLists
+        )
+    }
+
+    /// Creates a user-defined source list. When invoked from a port row it
+    /// also assigns that service to the new list right away.
+    @discardableResult
+    func createCustomList(named rawTitle: String, assigning display: PortEntryDisplay? = nil) -> PortCustomList? {
+        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let list: PortCustomList
+        if let existing = settings.customLists.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
+            list = existing
+        } else {
+            list = PortCustomList(id: UUID().uuidString, title: title)
+            settings.customLists.append(list)
+        }
+        if let display {
+            let groupID = "custom:\(list.id)"
+            let key = PortGrouping.serviceKey(for: display.entry)
+            let current = settings.manualMemberships[key] ?? [PortGrouping.source(for: display.entry).id]
+            if !current.contains(groupID) {
+                settings.manualMemberships[key] = current + [groupID]
             }
+        }
+        return list
+    }
+
+    /// Deletes a custom list and strips it from every service rule. Services
+    /// left with no manual destinations return to automatic attribution.
+    func deleteCustomList(id: String) {
+        settings.customLists.removeAll { $0.id == id }
+        settings.manualMemberships = PortGrouping.deletingCustomList(
+            id: id,
+            manualMemberships: settings.manualMemberships
+        )
+    }
+
+    func promptCreateCustomList(assigning display: PortEntryDisplay? = nil) {
+        let alert = NSAlert()
+        alert.messageText = L10n.text("grouping.newListTitle")
+        alert.informativeText = L10n.text("grouping.newListPrompt")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = L10n.text("grouping.newListPlaceholder")
+        alert.accessoryView = field
+        alert.addButton(withTitle: L10n.text("grouping.create"))
+        alert.addButton(withTitle: L10n.text("common.cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        _ = createCustomList(named: field.stringValue, assigning: display)
+    }
+
+    func promptDeleteCustomList(_ list: PortCustomList) {
+        let alert = NSAlert()
+        alert.messageText = L10n.text("grouping.deleteListTitle", ["name": list.title])
+        alert.informativeText = L10n.text("grouping.deleteListPrompt")
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L10n.text("grouping.delete"))
+        alert.addButton(withTitle: L10n.text("common.cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        deleteCustomList(id: list.id)
+    }
+
+    /// Whole-group stop is destructive; custom lists and groups containing shared
+    /// services require explicit confirmation just like stopping a shared row.
+    func confirmStopProjectIfNeeded(_ group: ProjectGroup) -> Bool {
+        let shared = group.entries.contains { isSharedService($0) }
+        guard group.kind == .custom || shared else { return true }
+        let alert = NSAlert()
+        alert.messageText = L10n.text("grouping.stopGroupTitle", ["name": group.projectName])
+        alert.informativeText = L10n.text("grouping.stopGroupPrompt", ["count": "\(group.entries.count)"])
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L10n.text("grouping.stopGroupConfirm"))
+        alert.addButton(withTitle: L10n.text("common.cancel"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Assigns (or clears, with nil) an explicit role for this service.
+    func setManualRole(_ role: String?, for display: PortEntryDisplay) {
+        let key = PortGrouping.serviceKey(for: display.entry)
+        if let role {
+            settings.manualRoles[key] = role
+        } else {
+            settings.manualRoles.removeValue(forKey: key)
+        }
+        entries = entries.map(applyingManualRole)
+        ignoredEntries = ignoredEntries.map(applyingManualRole)
+    }
+
+    /// Watches a port for a short grace period after its process was killed.
+    /// launchd/Homebrew KeepAlive services can respawn between two scans, which used
+    /// to produce alternating failure/success reports. Searches both visible and
+    /// ignored rows so stopping a revealed ignored daemon is verified as well.
+    private func waitForRelaunchedListener(onPort port: UInt16) async -> PortEntryDisplay? {
+        func listener() -> PortEntryDisplay? {
+            (entries + ignoredEntries).first(where: { $0.entry.port == port })
+        }
+        if let existing = listener() { return existing }
+        let started = ContinuousClock.now
+        while ContinuousClock.now - started < .seconds(3) {
+            try? await Task.sleep(for: .milliseconds(200))
+            if PortScanner.isPortListening(port) {
+                await performScan()
+                if let relaunched = listener() { return relaunched }
+            }
+        }
+        return nil
+    }
+
+    private func applyingManualRole(_ display: PortEntryDisplay) -> PortEntryDisplay {
+        var copy = display
+        copy.manualRoleLabel = settings.manualRoles[PortGrouping.serviceKey(for: display.entry)]
+        return copy
+    }
+
+    func toggleMembership(groupID: String, for display: PortEntryDisplay) {
+        settings.manualMemberships = PortGrouping.togglingMembership(
+            groupID: groupID,
+            for: display,
+            manualMemberships: settings.manualMemberships
+        )
+    }
+
+    func resetMembership(for display: PortEntryDisplay) {
+        settings.manualMemberships = PortGrouping.resettingMembership(
+            for: display,
+            manualMemberships: settings.manualMemberships
+        )
+    }
+
+    func isSharedService(_ display: PortEntryDisplay) -> Bool {
+        PortGrouping.isShared(display.entry, manualMemberships: settings.manualMemberships)
+    }
+
+    func hasManualMembership(_ display: PortEntryDisplay) -> Bool {
+        settings.manualMemberships[PortGrouping.serviceKey(for: display.entry)] != nil
     }
 
     /// Last kill result — shown to the user, never swallowed.
@@ -394,7 +548,7 @@ final class PortMonitor {
             self.knownPorts = currentPorts
         }
 
-        self.entries = displayEntries
+        self.entries = displayEntries.map(applyingManualRole)
         // Ignored entries are surfaced as plain displays — no CPU sampling, no
         // zombie streaks, no fleet collapsing. The user opted them out of the
         // main view; they exist purely so the "Show ignored" toggle has rows
@@ -403,7 +557,7 @@ final class PortMonitor {
         // The `isIgnored` flag is stamped here so `PortRowView` can branch in
         // O(1) without the UI having to scan the bucket per row.
         self.ignoredEntries = rawIgnored.map { entry in
-            PortEntryDisplay(entry: entry, cpuPercent: nil, isZombie: false, isIgnored: true)
+            applyingManualRole(PortEntryDisplay(entry: entry, cpuPercent: nil, isZombie: false, isIgnored: true))
         }
         self.previousSamples = newSamples
         self.closeWaitStreaks = newStreaks
@@ -521,6 +675,7 @@ final class PortMonitor {
         // because the daemon process stays up even after the container stops — the port
         // going away is what confirms success (picked up on the next scan).
         let isDocker = containerID?.isEmpty == false
+        var reportedNativeStop = false
         if workerPIDs.isEmpty, let result = results.first {
             let process = result.processName
             let port = "\(result.port)"
@@ -538,6 +693,7 @@ final class PortMonitor {
                         ? .text("report.containerStopped", ["process": process, "port": port])
                         : .text("report.killed", ["process": process, "port": port, "pid": pid])
                     setKillReport(KillReport(content: content, isError: false))
+                    reportedNativeStop = !isDocker
                 }
             } else {
                 let key = isDocker ? "report.containerStopFailed" : "report.killFailed"
@@ -548,6 +704,21 @@ final class PortMonitor {
                 ))
             }
             await performScan()
+            // A killed PID is not proof that the service stopped: launchd/Homebrew-managed
+            // daemons (e.g. PostgreSQL with KeepAlive) can be relaunched immediately with
+            // a new PID. Never report success while the port is still being listened on.
+            if reportedNativeStop, let survivor = await waitForRelaunchedListener(onPort: masterPort) {
+                snapshotStore.remove(id: pendingSnapshot.id)
+                setKillReport(KillReport(
+                    content: .text("report.killRestarted", [
+                        "process": masterName,
+                        "port": "\(masterPort)",
+                        "pid": "\(masterPid)",
+                        "newpid": "\(survivor.entry.pid)",
+                    ]),
+                    isError: true
+                ))
+            }
             return
         }
 
@@ -591,6 +762,20 @@ final class PortMonitor {
         }
 
         await performScan()
+        // Fleet kills are native (Docker rows never have worker PIDs). Apply the
+        // same relaunch verification as the single-process path.
+        if successes > 0, let survivor = await waitForRelaunchedListener(onPort: master.port) {
+            snapshotStore.remove(id: pendingSnapshot.id)
+            setKillReport(KillReport(
+                content: .text("report.killRestarted", [
+                    "process": master.processName,
+                    "port": "\(master.port)",
+                    "pid": "\(master.pid)",
+                    "newpid": "\(survivor.entry.pid)",
+                ]),
+                isError: true
+            ))
+        }
     }
 
     /// Stop all processes in a project group — snapshots are captured in memory first but
@@ -724,6 +909,20 @@ final class PortMonitor {
         }
 
         await performScan()
+        if successes > 0, let nativePort = targets.first(where: { $0.containerID == nil })?.port,
+           let survivor = await waitForRelaunchedListener(onPort: nativePort) {
+            for snap in pendingSnapshotsByTarget.values.flatMap({ $0 }) {
+                snapshotStore.remove(id: snap.id)
+            }
+            setKillReport(KillReport(
+                content: .text("report.groupStopRestarted", [
+                    "project": L10n.resolve(project),
+                    "port": "\(nativePort)",
+                    "newpid": "\(survivor.entry.pid)",
+                ]),
+                isError: true
+            ))
+        }
     }
 
     // MARK: - Start (relaunch from snapshot)

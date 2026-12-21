@@ -28,6 +28,16 @@ final class StatusBarController: NSObject {
             name: Self.showRequestNotification,
             object: nil
         )
+        // `NSPopover.behavior = .transient` normally closes on outside clicks, but when
+        // the app merely loses active/key status (another app takes focus, a panel or
+        // the menu bar manager is dismissed) the popover can remain on screen. Close
+        // it explicitly whenever PortWatch is no longer the active app.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleApplicationResignActive(_:)),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
         // Let the run loop answer Thaw's launch-time Accessibility scan before starting services.
         Task { @MainActor [weak self] in
             self?.startServicesIfNeeded()
@@ -100,6 +110,17 @@ final class StatusBarController: NSObject {
 
     @objc private func handleShowRequest(_ notification: Notification) {
         showPopover()
+    }
+
+    @objc private func handleApplicationResignActive(_ notification: Notification) {
+        // Defer one run-loop turn: a click on our own status item briefly changes
+        // activation as well, and `togglePopover` must be allowed to handle that click.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let popover = self.popover, popover.isShown else { return }
+            if self.statusItem?.button?.window?.isKeyWindow != true {
+                popover.performClose(nil)
+            }
+        }
     }
 
     private func showPopover() {

@@ -120,6 +120,12 @@ enum ProjectDetector: Sendable {
             if let result = findGitRoot(from: cwd) {
                 return ProjectInfo(name: result.name, worktreeName: result.worktreeName, key: result.rootPath)
             }
+            // Projects without git still have a manifest at their root. This is
+            // checked only after the full git walk so monorepo sub-packages stay
+            // attached to the repository root instead of splitting into projects.
+            if let root = findManifestRoot(from: cwd) {
+                return ProjectInfo(name: root.lastPathComponent, worktreeName: nil, key: root.path)
+            }
         }
 
         // 3. Known port fallback
@@ -163,6 +169,39 @@ enum ProjectDetector: Sendable {
             current = parent
         }
 
+        return nil
+    }
+
+    // MARK: - Manifest root detection
+
+    private static let projectMarkers: [String] = [
+        "pnpm-workspace.yaml", "package.json", "pyproject.toml",
+        "Cargo.toml", "go.mod", "Package.swift",
+    ]
+
+    /// Walk up from `path` for the nearest project manifest or Xcode project.
+    private static func findManifestRoot(from path: String) -> URL? {
+        var current = URL(fileURLWithPath: path)
+        let root = URL(fileURLWithPath: "/")
+        let fm = FileManager.default
+        while current.path != root.path {
+            // Hidden directories are app profiles, caches and dotfiles, not project
+            // roots. In particular ~/.dsh/profiles/desktop is a DSH profile whose
+            // name would otherwise turn a bundled helper into a fake "desktop" project.
+            let hiddenProfile = current.pathComponents.contains { $0.hasPrefix(".") && $0 != "." && $0 != ".." }
+            if !hiddenProfile,
+               projectMarkers.contains(where: { fm.fileExists(atPath: current.appendingPathComponent($0).path) }) {
+                return current
+            }
+            if !hiddenProfile,
+               let children = try? fm.contentsOfDirectory(atPath: current.path),
+               children.contains(where: { $0.hasSuffix(".xcodeproj") }) {
+                return current
+            }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { break }
+            current = parent
+        }
         return nil
     }
 

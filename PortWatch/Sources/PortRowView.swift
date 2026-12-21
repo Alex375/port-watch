@@ -23,6 +23,11 @@ struct PortRowView: View {
     /// "Show ignored". Renders dimmed with an "ignored" pill (issue #26); the
     /// hover open/stop actions stay available so it can still be killed.
     var isIgnored: Bool = false
+    /// True when manual rules place this listener in more than one list.
+    var isShared: Bool = false
+    /// Destinations available in the right-click membership menu.
+    var membershipOptions: [PortMembershipOption] = []
+    var hasManualMembership: Bool = false
     let settings: AppSettings
     let onKill: () -> Void
     let onOpen: () -> Void
@@ -33,6 +38,15 @@ struct PortRowView: View {
     /// Right-click → "Stop ignoring" — only meaningful for rows already shown via
     /// the "Show ignored" toggle (`isIgnored == true`).
     var onUnignore: () -> Void = {}
+    /// Right-click → list membership. Toggling one destination keeps the other memberships.
+    var onToggleMembership: (String) -> Void = { _ in }
+    /// Right-click → restore automatic attribution for this service.
+    var onResetMembership: () -> Void = {}
+    /// Right-click → create a new custom source list for this service.
+    var onCreateCustomList: () -> Void = {}
+    /// Role view: assign or clear an explicit role for this service.
+    var onSetRole: (String) -> Void = { _ in }
+    var onResetRole: () -> Void = {}
 
     @State private var isHovered = false
     @State private var isExpanded = false
@@ -55,7 +69,7 @@ struct PortRowView: View {
         if isPendingConfirmation { return .orange }
         if isZombie { return .red }
         if cpuOver || ramOver { return .orange }
-        if let label = display.entry.roleLabel { return roleColor(label) }
+        if let label = display.effectiveRoleLabel { return roleColor(label) }
         return .secondary
     }
 
@@ -126,6 +140,48 @@ struct PortRowView: View {
     /// afford to be verbose, so this is where the user reads the complete values.
     @ViewBuilder
     private var rowContextMenu: some View {
+        Divider()
+
+        if settings.listDisplayMode == .byApp {
+            if !membershipOptions.isEmpty || display.manualRoleLabel != nil {
+                Section(L10n.text("row.membership")) {
+                    ForEach(membershipOptions) { option in
+                        Button {
+                            onToggleMembership(option.id)
+                        } label: {
+                            Label(option.title, systemImage: option.isMember ? "checkmark.circle.fill" : "circle")
+                        }
+                    }
+                    Button(action: onCreateCustomList) {
+                        Label(L10n.text("row.membershipNew"), systemImage: "plus.circle")
+                    }
+                }
+                if hasManualMembership {
+                    Button(action: onResetMembership) {
+                        Label(L10n.text("row.membershipReset"), systemImage: "arrow.uturn.backward")
+                    }
+                }
+                Divider()
+            }
+        }
+
+        // Roles are available in both views: in the role view they change grouping;
+        // in the by-app view they stay an auxiliary label on each row.
+        Section(L10n.text("row.role")) {
+            ForEach(PortGrouping.assignableRoles, id: \.self) { role in
+                Button { onSetRole(role) } label: {
+                    Label(L10n.roleName(role), systemImage: display.effectiveRoleLabel == role ? "checkmark.circle.fill" : "circle")
+                }
+            }
+        }
+        if display.manualRoleLabel != nil {
+            Button(action: onResetRole) {
+                Label(L10n.text("row.roleReset"), systemImage: "arrow.uturn.backward")
+            }
+        }
+        Text(L10n.text("row.roleHint"))
+        Divider()
+
         Button(action: onOpen) {
             Label(L10n.text("row.openURL", ["url": display.entry.localhostURLString]), systemImage: "globe")
         }
@@ -284,7 +340,7 @@ struct PortRowView: View {
                 .foregroundStyle(.primary)
 
             // Role badge (compact, centered with port)
-            if let label = display.entry.roleLabel, let icon = display.entry.roleIcon {
+            if let label = display.effectiveRoleLabel, let icon = display.effectiveRoleIcon {
                 roleBadge(icon: icon, label: label)
             }
 
@@ -292,6 +348,10 @@ struct PortRowView: View {
             // "Show ignored" toggle. Signals the user this would normally be hidden.
             if isIgnored {
                 ignoredBadge
+            }
+
+            if isShared {
+                sharedBadge
             }
 
             // Fleet pill — discrete, neutral. Means the row aggregates a master + N workers.
@@ -419,7 +479,7 @@ struct PortRowView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 10))
                     .foregroundStyle(.orange)
-                Text(L10n.text("row.unidentifiedWarning"))
+                Text(L10n.text(isShared ? "row.sharedWarning" : "row.unidentifiedWarning"))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -524,6 +584,22 @@ struct PortRowView: View {
         .padding(.vertical, 2)
         .background(Color.secondary.opacity(0.12), in: Capsule())
         .help(L10n.text("row.ignoredHelp"))
+    }
+
+    // MARK: - Shared service pill
+
+    private var sharedBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "square.stack.3d.up.fill")
+                .font(.system(size: 8))
+            Text(L10n.text("row.shared"))
+                .font(.system(size: 9, weight: .medium))
+        }
+        .foregroundStyle(.blue)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Color.blue.opacity(0.12), in: Capsule())
+        .help(L10n.text("row.sharedHelp"))
     }
 
     // MARK: - Reusable bits

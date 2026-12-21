@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var showDisableHistoryConfirm = false
     @State private var updater = UpdateChecker.shared
     @State private var snapshotStore = SnapshotStore.shared
+    @State private var loginItem = LoginItemController.shared
     @State private var newKeyword: [String: String] = [:]
     /// Remembered slider value used when "Keep forever" is toggled off — so the UI restores
     /// the previous retention instead of snapping to the minimum.
@@ -23,12 +24,14 @@ struct SettingsView: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    languageSection
+                    groupingSection
                     monitoringSection
                     notificationsSection
                     detectionSection
                     ignoredProcessesSection
                     restartHistorySection
+                    languageSection
+                    startupSection
                     aboutSection
                     dangerZone
                 }
@@ -82,11 +85,6 @@ struct SettingsView: View {
 
     private var languageSection: some View {
         settingsSection(icon: "globe", title: L10n.text("settings.language"), color: .blue) {
-            Text(L10n.text("settings.languageCaption"))
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
             Picker("", selection: Binding(
                 get: { LanguageSettings.shared.preference },
                 set: { LanguageSettings.shared.preference = $0 }
@@ -98,6 +96,68 @@ struct SettingsView: View {
             .controlSize(.small)
             .labelsHidden()
         }
+    }
+
+    // MARK: - List grouping
+
+    private var groupingSection: some View {
+        settingsSection(icon: "square.grid.2x2", title: L10n.text("settings.grouping"), color: .teal) {
+            Picker("", selection: $settings.listDisplayMode) {
+                Text(L10n.text("grouping.mode.byApp")).tag(PortListDisplayMode.byApp)
+                Text(L10n.text("grouping.mode.byType")).tag(PortListDisplayMode.byType)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .labelsHidden()
+
+            HStack(spacing: 8) {
+                Text(L10n.text("settings.groupSort"))
+                    .font(.system(size: 11))
+                Spacer()
+                Picker("", selection: $settings.groupSortMode) {
+                    Text(L10n.text("grouping.sort.auto")).tag(PortGroupSortMode.automatic)
+                    Text(L10n.text("grouping.sort.nameAsc")).tag(PortGroupSortMode.nameAscending)
+                    Text(L10n.text("grouping.sort.nameDesc")).tag(PortGroupSortMode.nameDescending)
+                    Text(L10n.text("grouping.sort.countDesc")).tag(PortGroupSortMode.countDescending)
+                }
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .labelsHidden()
+                .frame(maxWidth: 190)
+            }
+        }
+    }
+
+    // MARK: - Startup
+
+    private var startupSection: some View {
+        settingsSection(icon: "power", title: L10n.text("settings.startup"), color: .green) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(L10n.text("settings.launchAtLogin"))
+                    .font(.system(size: 11))
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { loginItem.isEnabled },
+                    set: { loginItem.setEnabled($0) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+            }
+            if loginItem.requiresApproval && !loginItem.isEnabled {
+                Text(L10n.text("settings.launchAtLoginApproval"))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = loginItem.errorMessage {
+                Text(error)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { loginItem.refresh() }
     }
 
     // MARK: - Monitoring
@@ -799,6 +859,9 @@ struct SettingsView: View {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         let bundleID = Bundle.main.bundleIdentifier ?? "com.portwatch.app"
+
+        // Never leave an orphaned login item pointing at the removed app.
+        LoginItemController.shared.disableSilently()
 
         let paths = [
             "\(home)/Library/Application Support/PortWatch",
