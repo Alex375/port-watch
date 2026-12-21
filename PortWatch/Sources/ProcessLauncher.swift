@@ -36,7 +36,7 @@ enum ProcessLauncher {
               FileManager.default.isExecutableFile(atPath: snapshot.executablePath) else {
             return LaunchResult(
                 pid: 0, success: false,
-                error: "Executable not found or not executable: \(snapshot.executablePath)"
+                error: L10n.text("error.executableNotFound", ["path": snapshot.executablePath])
             )
         }
 
@@ -155,10 +155,14 @@ enum ProcessLauncher {
             return LaunchResult(pid: 0, success: true, error: nil)
         }
         let errMessage = String(data: collectedErr, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "docker exited with status \(task.terminationStatus)"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? L10n.text("error.dockerExited", ["status": "\(task.terminationStatus)"])
         return LaunchResult(
             pid: 0, success: false,
-            error: "docker \(args.first ?? "") \(processName): \(errMessage)"
+            error: L10n.text("error.dockerCommand", [
+                "verb": args.first ?? "",
+                "processName": processName,
+                "message": errMessage,
+            ])
         )
     }
 }

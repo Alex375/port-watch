@@ -113,7 +113,7 @@ final class PortEntryTests: XCTestCase {
 
     func testUptimeFormattedSeconds() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-30))
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         // Should be around "30s" (could be 29s or 30s depending on timing)
         XCTAssertTrue(formatted.hasSuffix("s"), "Expected seconds format, got: \(formatted)")
         XCTAssertFalse(formatted.contains("min"), "Should not contain 'min' for <60s")
@@ -122,7 +122,7 @@ final class PortEntryTests: XCTestCase {
 
     func testUptimeFormattedMinutes() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-300)) // 5 min
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertTrue(formatted.hasSuffix("min"), "Expected minutes format, got: \(formatted)")
         // Should be "5min"
         XCTAssertTrue(formatted.contains("5"), "Expected ~5 minutes, got: \(formatted)")
@@ -130,21 +130,32 @@ final class PortEntryTests: XCTestCase {
 
     func testUptimeFormattedHours() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-7500)) // 2h05
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertTrue(formatted.contains("h"), "Expected hours format, got: \(formatted)")
         XCTAssertEqual(formatted, "2h05")
     }
 
     func testUptimeFormattedExactlyOneHour() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-3600)) // 1h00
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertEqual(formatted, "1h00")
     }
 
     func testUptimeFormattedHoursWithMinutes() {
         let entry = makeEntry(processStartTime: Date().addingTimeInterval(-5400)) // 1h30
-        let formatted = entry.uptimeFormatted
+        let formatted = entry.uptimeFormatted(in: .english)
         XCTAssertEqual(formatted, "1h30")
+    }
+
+    func testUptimeFormattedSimplifiedChinese() {
+        let seconds = makeEntry(processStartTime: Date().addingTimeInterval(-30)).uptimeFormatted(in: .simplifiedChinese)
+        XCTAssertTrue(seconds.hasSuffix("秒"), "Expected Chinese seconds label, got: \(seconds)")
+
+        let minutes = makeEntry(processStartTime: Date().addingTimeInterval(-300)).uptimeFormatted(in: .simplifiedChinese)
+        XCTAssertEqual(minutes, "5 分钟")
+
+        let hours = makeEntry(processStartTime: Date().addingTimeInterval(-7500)).uptimeFormatted(in: .simplifiedChinese)
+        XCTAssertEqual(hours, "2 小时 05 分")
     }
 
     // MARK: memoryMB
@@ -1132,6 +1143,7 @@ final class AppSettingsTests: XCTestCase {
         let savedBack = settings.backKeywords
         let savedDB = settings.dbKeywords
         let savedDBProc = settings.dbProcessNames
+        let savedLanguage = LanguageSettings.shared.preference
 
         defer {
             // Restore original values
@@ -1144,6 +1156,7 @@ final class AppSettingsTests: XCTestCase {
             settings.backKeywords = savedBack
             settings.dbKeywords = savedDB
             settings.dbProcessNames = savedDBProc
+            LanguageSettings.shared.preference = savedLanguage
         }
 
         settings.resetToDefaults()
@@ -1157,6 +1170,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.backKeywords, ["back", "api", "server", "uvicorn", "gunicorn", "flask", "django", "express", "fastify"])
         XCTAssertEqual(settings.dbKeywords, ["db", "database"])
         XCTAssertEqual(settings.dbProcessNames, ["postgres", "mysqld", "mysql", "mongod", "mongos", "redis-server", "redis-sentinel"])
+        XCTAssertEqual(LanguageSettings.shared.preference, LanguageSettings.shared.defaultPreference)
     }
 
     func testResetToDefaultsRestoresModifiedValues() {
@@ -1171,6 +1185,7 @@ final class AppSettingsTests: XCTestCase {
         let savedBack = settings.backKeywords
         let savedDB = settings.dbKeywords
         let savedDBProc = settings.dbProcessNames
+        let savedLanguage = LanguageSettings.shared.preference
 
         defer {
             // Restore original values
@@ -1183,6 +1198,7 @@ final class AppSettingsTests: XCTestCase {
             settings.backKeywords = savedBack
             settings.dbKeywords = savedDB
             settings.dbProcessNames = savedDBProc
+            LanguageSettings.shared.preference = savedLanguage
         }
 
         // Modify all values
@@ -1195,6 +1211,7 @@ final class AppSettingsTests: XCTestCase {
         settings.backKeywords = ["custom"]
         settings.dbKeywords = ["custom"]
         settings.dbProcessNames = ["custom"]
+        LanguageSettings.shared.preference = .english
 
         // Verify they changed
         XCTAssertEqual(settings.cpuThreshold, 90.0)
@@ -1216,12 +1233,17 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(settings.backKeywords, ["back", "api", "server", "uvicorn", "gunicorn", "flask", "django", "express", "fastify"])
         XCTAssertEqual(settings.dbKeywords, ["db", "database"])
         XCTAssertEqual(settings.dbProcessNames, ["postgres", "mysqld", "mysql", "mongod", "mongos", "redis-server", "redis-sentinel"])
+        XCTAssertEqual(LanguageSettings.shared.preference, LanguageSettings.shared.defaultPreference)
     }
 
     func testClaudeKeywordsDefaults() {
         let settings = AppSettings.shared
         let saved = settings.claudeKeywords
-        defer { settings.claudeKeywords = saved }
+        let savedLanguage = LanguageSettings.shared.preference
+        defer {
+            settings.claudeKeywords = saved
+            LanguageSettings.shared.preference = savedLanguage
+        }
 
         settings.resetToDefaults()
         XCTAssertEqual(
@@ -1233,7 +1255,11 @@ final class AppSettingsTests: XCTestCase {
     func testSnapshotTTLMinutesDefault() {
         let settings = AppSettings.shared
         let saved = settings.snapshotTTLMinutes
-        defer { settings.snapshotTTLMinutes = saved }
+        let savedLanguage = LanguageSettings.shared.preference
+        defer {
+            settings.snapshotTTLMinutes = saved
+            LanguageSettings.shared.preference = savedLanguage
+        }
 
         settings.resetToDefaults()
         XCTAssertEqual(settings.snapshotTTLMinutes, 60, "Default TTL is 1 hour — max of the slider; use the toggle for indefinite retention")
@@ -1295,7 +1321,11 @@ final class AppSettingsTests: XCTestCase {
         // after upgrading. resetToDefaults() must also re-enable it.
         let settings = AppSettings.shared
         let saved = settings.historyEnabled
-        defer { settings.historyEnabled = saved }
+        let savedLanguage = LanguageSettings.shared.preference
+        defer {
+            settings.historyEnabled = saved
+            LanguageSettings.shared.preference = savedLanguage
+        }
 
         settings.historyEnabled = false
         settings.resetToDefaults()
@@ -1821,6 +1851,34 @@ final class MenuBarIconTests: XCTestCase {
     }
 }
 
+// MARK: - Status Item Identity Tests
+
+final class StatusBarIdentityTests: XCTestCase {
+
+    func testStatusItemUsesFinalReverseDNSName() {
+        XCTAssertEqual(StatusBarController.statusItemName, "com.portwatch.app.menuItem")
+        XCTAssertEqual(StatusBarController.statusItemName.split(separator: ".").count, 4)
+    }
+
+    func testApplicationBundleUsesDedicatedStableIdentifier() {
+        XCTAssertEqual(Bundle.main.bundleIdentifier, "com.portwatch.app")
+    }
+
+    func testFirstInstanceRemainsPrimary() {
+        XCTAssertFalse(SingleInstancePolicy.hasOtherInstance(currentPID: 101, runningPIDs: [101]))
+        XCTAssertFalse(SingleInstancePolicy.hasOtherInstance(currentPID: 101, runningPIDs: []))
+    }
+
+    func testSecondInstanceHandsOffToExistingCopy() {
+        XCTAssertTrue(SingleInstancePolicy.hasOtherInstance(currentPID: 202, runningPIDs: [101, 202]))
+        XCTAssertTrue(SingleInstancePolicy.hasOtherInstance(currentPID: 202, runningPIDs: [101]))
+    }
+
+    func testInvalidProcessIdentifiersAreIgnored() {
+        XCTAssertFalse(SingleInstancePolicy.hasOtherInstance(currentPID: 101, runningPIDs: [0, -1, 101]))
+    }
+}
+
 // MARK: - wrappedLines Tests (context-menu full-value display, no NSMenu truncation)
 
 final class WrappedLinesTests: XCTestCase {
@@ -2177,13 +2235,24 @@ final class LaunchSnapshotTests: XCTestCase {
 
     func testCapturedAgoJustNow() {
         let snap = makeSnapshot(capturedAt: Date())
-        XCTAssertEqual(snap.capturedAgo, "just now")
+        XCTAssertEqual(snap.capturedAgo(in: .english), "just now")
+        XCTAssertEqual(snap.capturedAgo(in: .simplifiedChinese), "刚刚")
     }
 
     func testCapturedAgoMinutes() {
         let snap = makeSnapshot(capturedAt: Date().addingTimeInterval(-300)) // 5 min
-        XCTAssertTrue(snap.capturedAgo.contains("min"))
-        XCTAssertTrue(snap.capturedAgo.contains("5"))
+        XCTAssertEqual(snap.capturedAgo(in: .english), "5 min ago")
+        XCTAssertEqual(snap.capturedAgo(in: .simplifiedChinese), "5 分钟前")
+    }
+
+    func testCapturedAgoHoursAndDays() {
+        let hours = makeSnapshot(capturedAt: Date().addingTimeInterval(-2 * 3600 - 30))
+        XCTAssertEqual(hours.capturedAgo(in: .english), "2 h ago")
+        XCTAssertEqual(hours.capturedAgo(in: .simplifiedChinese), "2 小时前")
+
+        let days = makeSnapshot(capturedAt: Date().addingTimeInterval(-3 * 86400 - 30))
+        XCTAssertEqual(days.capturedAgo(in: .english), "3 d ago")
+        XCTAssertEqual(days.capturedAgo(in: .simplifiedChinese), "3 天前")
     }
 
     func testEncodeDecodeRoundTrip() throws {
@@ -2224,8 +2293,7 @@ final class SnapshotStoreTests: XCTestCase {
     private var savedGlobalTTL: Int = 60
     private var savedHistoryEnabled: Bool = true
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
         // Disable the global auto-prune during SnapshotStore unit tests — several tests
         // deliberately seed snapshots older than the default retention to exercise prune
         // behaviour explicitly. Without this, `store.save()` would strip them on insert.
@@ -2237,10 +2305,9 @@ final class SnapshotStoreTests: XCTestCase {
         AppSettings.shared.historyEnabled = true
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         AppSettings.shared.snapshotTTLMinutes = savedGlobalTTL
         AppSettings.shared.historyEnabled = savedHistoryEnabled
-        super.tearDown()
     }
 
     /// Fresh defaults per test so instances don't pollute each other.
@@ -2789,5 +2856,263 @@ final class AppSettingsTTLMigrationTests: XCTestCase {
         XCTAssertNil(persisted["snapshotTTLHours"])
         // The migration flag IS set (prevents re-checking next time).
         XCTAssertEqual(persisted[AppSettings.legacyTTLMigratedKey] as? Bool, true)
+    }
+}
+
+// MARK: - Localization Tests
+
+@MainActor
+final class LocalizationTests: XCTestCase {
+
+    private func freshDefaults() -> (UserDefaults, String) {
+        let suite = "test.Localization.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        return (defaults, suite)
+    }
+
+    private func appBundle() -> Bundle {
+        let candidates = [Bundle.main, Bundle(for: LocalizationTests.self)]
+        return candidates.first { $0.url(forResource: "zh-Hans", withExtension: "lproj") != nil } ?? .main
+    }
+
+    private func table(_ language: ResolvedLanguage, in bundle: Bundle) -> [String: String] {
+        guard let lproj = bundle.url(forResource: language.rawValue, withExtension: "lproj"),
+              let values = NSDictionary(contentsOf: lproj.appendingPathComponent("Localizable.strings")) as? [String: String] else {
+            XCTFail("Missing localization table for \(language.rawValue)")
+            return [:]
+        }
+        return values
+    }
+
+    private func placeholders(in text: String) -> Set<String> {
+        let pattern = try! NSRegularExpression(pattern: "\\{[a-z]+\\}")
+        let ns = text as NSString
+        return Set(pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).map {
+            ns.substring(with: $0.range)
+        })
+    }
+
+    func testDefaultLanguageFollowsSystemLanguage() {
+        XCTAssertEqual(AppLanguage.defaultForSystem(preferredLanguages: ["zh-Hans-CN", "en-US"]), .simplifiedChinese)
+        XCTAssertEqual(AppLanguage.defaultForSystem(preferredLanguages: ["zh-Hant-TW"]), .simplifiedChinese)
+        XCTAssertEqual(AppLanguage.defaultForSystem(preferredLanguages: ["en-US", "zh-Hans-CN"]), .english)
+        XCTAssertEqual(AppLanguage.defaultForSystem(preferredLanguages: ["fr-FR", "zh-Hans-CN", "en-US"]), .english)
+        XCTAssertEqual(AppLanguage.defaultForSystem(preferredLanguages: ["es-ES"]), .english)
+        XCTAssertEqual(AppLanguage.defaultForSystem(preferredLanguages: ["ja-JP"]), .english)
+        XCTAssertEqual(AppLanguage.defaultForSystem(preferredLanguages: []), .english)
+    }
+
+    func testOnlyTwoLanguageChoices() {
+        XCTAssertEqual(AppLanguage.allCases, [.simplifiedChinese, .english])
+        XCTAssertEqual(AppLanguage.simplifiedChinese.resolved, .simplifiedChinese)
+        XCTAssertEqual(AppLanguage.english.resolved, .english)
+    }
+
+    func testLanguageSettingsDefaultToSystemLanguage() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let chineseSystem = LanguageSettings(defaults: defaults, preferredLanguages: ["zh-Hans-CN", "en-US"])
+        XCTAssertEqual(chineseSystem.preference, .simplifiedChinese)
+        XCTAssertEqual(chineseSystem.effectiveLanguage, .simplifiedChinese)
+
+        let englishSystem = LanguageSettings(defaults: defaults, preferredLanguages: ["en-US"])
+        XCTAssertEqual(englishSystem.preference, .english)
+        XCTAssertEqual(englishSystem.effectiveLanguage, .english)
+
+        let spanishSystem = LanguageSettings(defaults: defaults, preferredLanguages: ["es-ES"])
+        XCTAssertEqual(spanishSystem.preference, .english)
+        XCTAssertEqual(spanishSystem.effectiveLanguage, .english)
+        XCTAssertNil(defaults.string(forKey: L10n.preferenceKey))
+    }
+
+    func testLanguagePreferencePersistsAndReloads() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = LanguageSettings(defaults: defaults, preferredLanguages: ["zh-Hans-CN"])
+        settings.preference = .english
+        XCTAssertEqual(defaults.string(forKey: L10n.preferenceKey), "en")
+        XCTAssertEqual(settings.effectiveLanguage, .english)
+
+        let reloaded = LanguageSettings(defaults: defaults, preferredLanguages: ["zh-Hans-CN"])
+        XCTAssertEqual(reloaded.preference, .english)
+        XCTAssertEqual(reloaded.effectiveLanguage, .english)
+
+        reloaded.preference = .simplifiedChinese
+        XCTAssertEqual(defaults.string(forKey: L10n.preferenceKey), "zh-Hans")
+        XCTAssertEqual(LanguageSettings(defaults: defaults).preference, .simplifiedChinese)
+    }
+
+    func testInvalidOrLegacyStoredPreferenceFallsBackToSystemLanguage() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set("xx-unknown", forKey: L10n.preferenceKey)
+        let unknown = LanguageSettings(defaults: defaults, preferredLanguages: ["zh-Hans-CN"])
+        XCTAssertEqual(unknown.preference, .simplifiedChinese)
+        XCTAssertEqual(unknown.effectiveLanguage, .simplifiedChinese)
+
+        // Earlier builds stored "system" for the Follow System choice; treat it as unset.
+        defaults.set("system", forKey: L10n.preferenceKey)
+        let legacy = LanguageSettings(defaults: defaults, preferredLanguages: ["en-US"])
+        XCTAssertEqual(legacy.preference, .english)
+        XCTAssertEqual(legacy.effectiveLanguage, .english)
+    }
+
+    func testResetToDefaultRestoresSystemLanguageAndClearsOverride() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = LanguageSettings(defaults: defaults, preferredLanguages: ["zh-Hans-CN"])
+        settings.preference = .english
+        XCTAssertEqual(defaults.string(forKey: L10n.preferenceKey), "en")
+        settings.resetToDefault()
+        XCTAssertEqual(settings.preference, .simplifiedChinese)
+        XCTAssertEqual(settings.effectiveLanguage, .simplifiedChinese)
+        XCTAssertNil(defaults.string(forKey: L10n.preferenceKey))
+    }
+
+    func testCurrentLanguageReadsPersistedPreference() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertEqual(L10n.currentLanguage(defaults: defaults, preferredLanguages: ["zh-Hans-CN"]), .simplifiedChinese)
+        defaults.set(AppLanguage.english.rawValue, forKey: L10n.preferenceKey)
+        XCTAssertEqual(L10n.currentLanguage(defaults: defaults, preferredLanguages: ["zh-Hans-CN"]), .english)
+        defaults.set(AppLanguage.simplifiedChinese.rawValue, forKey: L10n.preferenceKey)
+        XCTAssertEqual(L10n.currentLanguage(defaults: defaults, preferredLanguages: ["en-US"]), .simplifiedChinese)
+    }
+
+    func testResourceCatalogsHaveMatchingNonEmptyKeys() {
+        let bundle = appBundle()
+        let english = table(.english, in: bundle)
+        let chinese = table(.simplifiedChinese, in: bundle)
+
+        XCTAssertGreaterThanOrEqual(english.count, 160)
+        XCTAssertEqual(Set(english.keys), Set(chinese.keys))
+        for (key, value) in english {
+            XCTAssertFalse(value.isEmpty, key)
+            XCTAssertFalse(chinese[key]?.isEmpty ?? true, key)
+            XCTAssertEqual(placeholders(in: value), placeholders(in: chinese[key] ?? ""), key)
+        }
+    }
+
+    func testEveryKeyResolvesFromItsLanguageBundle() {
+        let bundle = appBundle()
+        for language in [ResolvedLanguage.english, .simplifiedChinese] {
+            let expected = table(language, in: bundle)
+            for (key, value) in expected {
+                XCTAssertEqual(L10n.rawString(key, language: language, bundle: bundle), value, "\(language.rawValue): \(key)")
+            }
+        }
+    }
+
+    func testCoreCopyAndRoleNamesAreLocalized() {
+        let bundle = appBundle()
+        XCTAssertEqual(L10n.text("main.empty.title", language: .english, bundle: bundle), "All clear")
+        XCTAssertEqual(L10n.text("main.empty.title", language: .simplifiedChinese, bundle: bundle), "一切正常")
+        XCTAssertEqual(L10n.roleName("Front", language: .english, bundle: bundle), "Front")
+        XCTAssertEqual(L10n.roleName("Front", language: .simplifiedChinese, bundle: bundle), "前端")
+        XCTAssertEqual(L10n.roleName("Back", language: .simplifiedChinese, bundle: bundle), "后端")
+        XCTAssertEqual(L10n.roleName("DB", language: .simplifiedChinese, bundle: bundle), "数据库")
+        XCTAssertEqual(L10n.roleName("Cache", language: .simplifiedChinese, bundle: bundle), "缓存")
+        XCTAssertEqual(L10n.roleName("MCP", language: .simplifiedChinese, bundle: bundle), "MCP")
+        XCTAssertEqual(L10n.roleName("Claude", language: .simplifiedChinese, bundle: bundle), "Claude")
+    }
+
+    func testOtherProjectNameIsTranslatedOnlyForDisplay() {
+        let bundle = appBundle()
+        XCTAssertEqual(L10n.projectName("Other", language: .english, bundle: bundle), "Other")
+        XCTAssertEqual(L10n.projectName("Other", language: .simplifiedChinese, bundle: bundle), "其他")
+        XCTAssertEqual(L10n.projectName("my-api", language: .simplifiedChinese, bundle: bundle), "my-api")
+        XCTAssertEqual(L10n.projectName("Other", language: .simplifiedChinese, bundle: bundle), "其他")
+    }
+
+    func testInterpolationPreservesValuesAndDoesNotReexpandThem() {
+        let bundle = appBundle()
+        XCTAssertEqual(
+            L10n.text("report.killed", [
+                "process": "node",
+                "port": "3000",
+                "pid": "42",
+            ], language: .simplifiedChinese, bundle: bundle),
+            "已结束 node（端口 :3000，PID 42）"
+        )
+        XCTAssertEqual(
+            L10n.text("report.killed", [
+                "process": "node",
+                "port": "3000",
+                "pid": "42",
+            ], language: .english, bundle: bundle),
+            "Killed node on :3000 (PID 42)"
+        )
+        XCTAssertEqual(
+            L10n.text("row.ignore", ["process": "{url}"], language: .english, bundle: bundle),
+            "Ignore “{url}”"
+        )
+        XCTAssertEqual(
+            L10n.text("row.ignore", ["process": "{url}"], language: .simplifiedChinese, bundle: bundle),
+            "忽略“{url}”"
+        )
+    }
+
+    func testNotificationsAndUpdateErrorsAreLocalized() {
+        let bundle = appBundle()
+        XCTAssertEqual(
+            L10n.text("notification.conflict.title", ["port": "8080"], language: .simplifiedChinese, bundle: bundle),
+            "端口冲突：:8080"
+        )
+        XCTAssertEqual(
+            L10n.text("update.error.githubHTTP", ["status": "403"], language: .simplifiedChinese, bundle: bundle),
+            "GitHub API 错误（HTTP 403）"
+        )
+        XCTAssertEqual(
+            L10n.text("report.launchTimedOut", [
+                "process": "node",
+                "port": "3000",
+                "seconds": "6",
+            ], language: .simplifiedChinese, bundle: bundle),
+            "node 已启动，但端口 :3000 未在 6 秒内就绪——请检查进程日志"
+        )
+    }
+
+    func testSemanticReportRetranslatesWithoutReconstruction() {
+        let bundle = appBundle()
+        let report = KillReport(content: .key("report.fleetPartial", [
+            "success": .literal("1"),
+            "total": .literal("2"),
+            "label": .text("report.fleetLabel", [
+                "process": "node",
+                "port": "3000",
+                "count": "2",
+            ]),
+            "failures": .join([
+                .text("report.failure.pidError", ["pid": "43", "error": "denied"]),
+            ]),
+        ]), isError: true)
+
+        XCTAssertEqual(
+            report.message(in: .simplifiedChinese, bundle: bundle),
+            "已结束 node（端口 :3000，共 2 个进程）：成功 1/2\nPID 43 — denied"
+        )
+        XCTAssertEqual(
+            report.message(in: .english, bundle: bundle),
+            "Killed 1/2 of node on :3000 (2 processes)\nPID 43 — denied"
+        )
+
+        let projectReport = KillReport(content: .key("report.projectStopped.one", [
+            "project": .projectName("Other"),
+            "count": .literal("1"),
+        ]), isError: false)
+        XCTAssertEqual(projectReport.message(in: .simplifiedChinese, bundle: bundle), "其他：已停止 1 个进程")
+        XCTAssertEqual(projectReport.message(in: .english, bundle: bundle), "Other: 1 process stopped")
+    }
+
+    func testSemanticUpdateErrorRetranslates() {
+        let bundle = appBundle()
+        let error = LocalizedText.text("update.error.githubHTTP", ["status": "403"])
+        XCTAssertEqual(L10n.resolve(error, language: .simplifiedChinese, bundle: bundle), "GitHub API 错误（HTTP 403）")
+        XCTAssertEqual(L10n.resolve(error, language: .english, bundle: bundle), "GitHub API error (HTTP 403)")
     }
 }

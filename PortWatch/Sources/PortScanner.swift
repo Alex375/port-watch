@@ -211,7 +211,7 @@ enum PortScanner: Sendable {
             let savedErrno = errno
             let err = String(cString: strerror(savedErrno))
             return KillResult(pid: pid, port: port, processName: processName, success: false,
-                              error: "SIGTERM failed: \(err) (errno \(savedErrno))")
+                              error: L10n.text("error.sigtermFailed", ["error": err, "errno": "\(savedErrno)"]))
         }
 
         // 3. Wait up to 4 seconds, polling every 200ms
@@ -229,7 +229,7 @@ enum PortScanner: Sendable {
             let savedErrno = errno
             let err = String(cString: strerror(savedErrno))
             return KillResult(pid: pid, port: port, processName: processName, success: false,
-                              error: "SIGKILL failed: \(err) (errno \(savedErrno))")
+                              error: L10n.text("error.sigkillFailed", ["error": err, "errno": "\(savedErrno)"]))
         }
 
         // 5. Wait up to 2 seconds for SIGKILL
@@ -238,7 +238,7 @@ enum PortScanner: Sendable {
         }
 
         return KillResult(pid: pid, port: port, processName: processName, success: false,
-                          error: "Process still alive after SIGTERM + SIGKILL")
+                          error: L10n.text("error.processStillAlive"))
     }
 
     static func bsdInfo(pid: Int32) -> proc_bsdinfo? {

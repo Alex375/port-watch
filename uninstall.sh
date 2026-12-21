@@ -61,9 +61,15 @@ fi
 defaults delete "$BUNDLE_ID" 2>/dev/null || true
 
 # 5. Remove Caches
-if [ -d "$HOME/Library/Caches/$APP_NAME" ]; then
+if [ -d "$HOME/Library/Caches/$BUNDLE_ID" ]; then
     echo "Removing Caches..."
-    rm -rf "$HOME/Library/Caches/$APP_NAME"
+    rm -rf "$HOME/Library/Caches/$BUNDLE_ID"
+    echo "  Removed."
+fi
+
+if [ -d "$HOME/Library/HTTPStorages/$BUNDLE_ID" ]; then
+    echo "Removing HTTP storage..."
+    rm -rf "$HOME/Library/HTTPStorages/$BUNDLE_ID"
     echo "  Removed."
 fi
 
