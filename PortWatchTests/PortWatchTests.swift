@@ -2266,7 +2266,6 @@ final class SnapshotStoreTests: XCTestCase {
     private var savedHistoryEnabled: Bool = true
 
     override func setUp() async throws {
-        try await super.setUp()
         // Disable the global auto-prune during SnapshotStore unit tests — several tests
         // deliberately seed snapshots older than the default retention to exercise prune
         // behaviour explicitly. Without this, `store.save()` would strip them on insert.
@@ -2281,7 +2280,6 @@ final class SnapshotStoreTests: XCTestCase {
     override func tearDown() async throws {
         AppSettings.shared.snapshotTTLMinutes = savedGlobalTTL
         AppSettings.shared.historyEnabled = savedHistoryEnabled
-        try await super.tearDown()
     }
 
     /// Fresh defaults per test so instances don't pollute each other.
