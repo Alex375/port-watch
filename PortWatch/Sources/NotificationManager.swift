@@ -10,7 +10,9 @@ final class NotificationManager: Sendable {
 
     /// Request notification permission from the system.
     func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        Task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        }
     }
 
     /// Send a notification for a newly detected port.
