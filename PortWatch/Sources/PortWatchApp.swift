@@ -76,6 +76,11 @@ struct MenuContentView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: showSettings)
         .environment(\.locale, language.locale)
+        .background(
+            GeometryReader { proxy in
+                MenuBarWindowResizer(targetHeight: proxy.size.height)
+            }
+        )
     }
 
     @ViewBuilder
@@ -810,5 +815,40 @@ struct HoverButton: View {
         .onHover { hovering in
             isHovered = hovering
         }
+    }
+}
+
+/// MenuBarExtra(.window) grows with its content but keeps the expanded height when the
+/// shorter main view returns. Re-fit the panel to the height SwiftUI has already laid out.
+private final class MenuBarWindowFittingView: NSView {
+    var targetHeight: CGFloat = 0
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        fitWindow()
+    }
+
+    func fitWindow() {
+        guard let window, targetHeight > 1 else { return }
+        guard abs(window.frame.height - targetHeight) > 0.5 else { return }
+        let frame = window.frame
+        window.setFrame(
+            NSRect(x: frame.origin.x, y: frame.maxY - targetHeight, width: frame.size.width, height: targetHeight),
+            display: true,
+            animate: false
+        )
+    }
+}
+
+private struct MenuBarWindowResizer: NSViewRepresentable {
+    var targetHeight: CGFloat
+
+    func makeNSView(context: Context) -> MenuBarWindowFittingView {
+        MenuBarWindowFittingView()
+    }
+
+    func updateNSView(_ nsView: MenuBarWindowFittingView, context: Context) {
+        nsView.targetHeight = targetHeight
+        nsView.fitWindow()
     }
 }
