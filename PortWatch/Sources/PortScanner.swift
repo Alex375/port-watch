@@ -211,7 +211,7 @@ enum PortScanner: Sendable {
             let savedErrno = errno
             let err = String(cString: strerror(savedErrno))
             return KillResult(pid: pid, port: port, processName: processName, success: false,
-                              error: "SIGTERM failed: \(err) (errno \(savedErrno))")
+                              error: L10n.text("error.sigtermFailed", ["error": err, "errno": "\(savedErrno)"]))
         }
 
         // 3. Wait up to 4 seconds, polling every 200ms
@@ -229,7 +229,7 @@ enum PortScanner: Sendable {
             let savedErrno = errno
             let err = String(cString: strerror(savedErrno))
             return KillResult(pid: pid, port: port, processName: processName, success: false,
-                              error: "SIGKILL failed: \(err) (errno \(savedErrno))")
+                              error: L10n.text("error.sigkillFailed", ["error": err, "errno": "\(savedErrno)"]))
         }
 
         // 5. Wait up to 2 seconds for SIGKILL
@@ -238,7 +238,7 @@ enum PortScanner: Sendable {
         }
 
         return KillResult(pid: pid, port: port, processName: processName, success: false,
-                          error: "Process still alive after SIGTERM + SIGKILL")
+                          error: L10n.text("error.processStillAlive"))
     }
 
     static func bsdInfo(pid: Int32) -> proc_bsdinfo? {
@@ -341,6 +341,7 @@ enum PortScanner: Sendable {
         var projectCache: [UInt64: ProjectDetector.ProjectInfo] = [:]
         var bsdCache: [Int32: proc_bsdinfo?] = [:]
         var taskCache: [Int32: proc_taskinfo?] = [:]
+        var ownerAppCache: [Int32: String] = [:]
 
         for pid in pids {
             guard pid > 0 else { continue }
@@ -407,6 +408,37 @@ enum PortScanner: Sendable {
                 let result = ProjectDetector.detectProject(cwd: cwd, port: port, processName: processName)
                 projectCache[cacheKey] = result
                 return result
+            }
+
+            // CLI helpers bundled with an app (for example cloudflared spawned by
+            // DeepSeek Harness) must stay in the app's list even when they run from
+            // ~/.<app>/... or adopt a profile directory as their working directory.
+            func getOwningAppBundle(startingAt parent: Int32) -> String? {
+                let key = parent
+                if let cached = ownerAppCache[key] { return cached.isEmpty ? nil : cached }
+                var pid = parent
+                var depth = 0
+                while pid > 1, depth < 10 {
+                    let path = processPath(pid: pid)
+                    let executable = URL(fileURLWithPath: path).lastPathComponent.lowercased()
+                    // A shell is an interactive boundary: processes started from a
+                    // terminal belong to whatever the user launched, not to the app
+                    // hosting that terminal (e.g. DSH's integrated shell must not
+                    // adopt every development server started inside it).
+                    if ["zsh", "bash", "sh", "fish", "login", "dash", "tcsh", "ksh", "csh", "nu", "pwsh", "xonsh", "elvish"].contains(executable) {
+                        break
+                    }
+                    if let info = PortGrouping.appBundleInfo(forPath: path),
+                       !info.path.hasPrefix("/System/"), !info.path.hasPrefix("/Library/Apple/") {
+                        ownerAppCache[key] = info.path
+                        return info.path
+                    }
+                    guard let info = bsdInfo(pid: pid), info.pbi_ppid > 0 else { break }
+                    pid = Int32(info.pbi_ppid)
+                    depth += 1
+                }
+                ownerAppCache[key] = ""
+                return nil
             }
 
             func getTask() -> proc_taskinfo? {
@@ -498,7 +530,9 @@ enum PortScanner: Sendable {
                     projectKey: project.key,
                     dockerContainerID: ProjectDetector.dockerContainerID(forPort: localPort),
                     roleLabel: role.label,
-                    roleIcon: role.icon
+                    roleIcon: role.icon,
+                    owningAppBundlePath: (ProjectDetector.dockerContainerID(forPort: localPort) == nil)
+                        ? getOwningAppBundle(startingAt: ppid) : nil
                 )
                 pidEntries.append(entry)
             }

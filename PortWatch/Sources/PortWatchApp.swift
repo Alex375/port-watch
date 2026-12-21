@@ -1,25 +1,20 @@
+import AppKit
 import SwiftUI
 
 @main
-struct PortWatchApp: App {
-    @State private var monitor = PortMonitor()
-    /// Referenced here (not only in `MenuContentView`) so the singleton — and its periodic
-    /// GitHub check — starts at launch. The popover content is built lazily on first open,
-    /// so otherwise the menubar icon couldn't flag an update until the user had opened it.
-    @State private var updater = UpdateChecker.shared
+@MainActor
+final class PortWatchApp: NSObject, NSApplicationDelegate {
+    private let statusBar = StatusBarController()
 
-    var body: some Scene {
-        MenuBarExtra {
-            MenuContentView(monitor: monitor)
-                .frame(width: 420)
-        } label: {
-            Label("\(monitor.portCount)", systemImage: Self.menuBarIcon(
-                projectPortCount: monitor.projectPortCount,
-                hasZombie: monitor.hasZombie,
-                updateAvailable: updater.updateAvailable
-            ))
-        }
-        .menuBarExtraStyle(.window)
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = PortWatchApp()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusBar.start()
     }
 
     /// SF Symbol for the menubar label. The eye's fill level follows the project port count;
@@ -44,7 +39,7 @@ struct MenuContentView: View {
     @State private var showSettings = false
     @State private var isRefreshing = false
     @State private var updater = UpdateChecker.shared
-    @State private var isOtherCollapsed = true
+    @State private var language = LanguageSettings.shared
     @State private var isStoppedCollapsed = true
     /// Measured height of the port list content. Drives the ScrollView's frame height explicitly,
     /// so that expanding a row animates the container smoothly instead of oscillating between
@@ -74,6 +69,7 @@ struct MenuContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showSettings)
+        .environment(\.locale, language.locale)
     }
 
     @ViewBuilder
@@ -88,7 +84,7 @@ struct MenuContentView: View {
                             .foregroundStyle(.primary)
                             .contentTransition(.numericText())
                             .animation(.easeInOut(duration: 0.2), value: monitor.portCount)
-                        Text(monitor.portCount == 1 ? "open port" : "open ports")
+                        Text(L10n.text(monitor.portCount == 1 ? "main.openPort.one" : "main.openPort.other"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
                     }
@@ -110,7 +106,9 @@ struct MenuContentView: View {
                                     )
                             )
                         if let date = monitor.lastScanDate {
-                            Text(isRefreshing ? "Scanning…" : "Updated \(date.formatted(.dateTime.hour().minute().second()))")
+                            Text(isRefreshing
+                                 ? L10n.text("main.scanning")
+                                 : L10n.text("main.updated", ["time": L10n.timeString(date)]))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                                 .monospacedDigit()
@@ -135,7 +133,7 @@ struct MenuContentView: View {
                 }
                 .buttonStyle(.borderless)
                 .disabled(isRefreshing)
-                .help("Refresh now")
+                .help(L10n.text("main.refreshHelp"))
             }
             .padding(.horizontal, 14)
             .padding(.top, 14)
@@ -164,10 +162,10 @@ struct MenuContentView: View {
                                 .foregroundStyle(.green)
                         }
                         VStack(spacing: 3) {
-                            Text("All clear")
+                            Text(L10n.text("main.empty.title"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
-                            Text("No TCP ports currently open.")
+                            Text(L10n.text("main.empty.subtitle"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
@@ -178,7 +176,7 @@ struct MenuContentView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            ForEach(visibleGroups, id: \.projectName) { group in
+                            ForEach(visibleGroups, id: \.id) { group in
                                 projectSection(group)
                             }
                             if !monitor.stoppedGroups.isEmpty && monitor.settings.historyEnabled {
@@ -219,7 +217,7 @@ struct MenuContentView: View {
 
             // Footer — Settings / version / Quit.
             HStack(spacing: 0) {
-                FooterButton(icon: "gearshape", label: "Settings") {
+                FooterButton(icon: "gearshape", label: L10n.text("common.settings")) {
                     showSettings.toggle()
                 }
                 Spacer()
@@ -229,7 +227,7 @@ struct MenuContentView: View {
                         .foregroundStyle(.tertiary)
                 }
                 Spacer()
-                FooterButton(icon: "power", label: "Quit", tint: .red.opacity(0.85)) {
+                FooterButton(icon: "power", label: L10n.text("common.quit"), tint: .red.opacity(0.85)) {
                     NSApplication.shared.terminate(nil)
                 }
             }
@@ -253,7 +251,7 @@ struct MenuContentView: View {
                     .foregroundStyle(.blue)
                     .font(.system(size: 13))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Update available")
+                    Text(L10n.text("update.available"))
                         .font(.system(size: 11, weight: .semibold))
                     Text("v\(version)")
                         .font(.system(size: 10, design: .monospaced))
@@ -268,7 +266,7 @@ struct MenuContentView: View {
                     Button {
                         Task { await updater.performUpdate() }
                     } label: {
-                        Text("Update")
+                        Text(L10n.text("update.action"))
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -339,10 +337,34 @@ struct MenuContentView: View {
 
     // MARK: - Project section
 
+    /// Localized heading for a grouping bucket. Proper nouns (projects, apps,
+    /// containers, Homebrew) stay as-is; roles and fallback buckets are translated.
+    private func groupTitle(_ group: ProjectGroup) -> String {
+        switch group.kind {
+        case .role:
+            return L10n.roleName(group.projectName)
+        case .unclassified:
+            return L10n.text("grouping.unclassified")
+        case .homebrew:
+            return L10n.text("grouping.source.homebrew")
+        case .system:
+            return L10n.text("grouping.source.system")
+        case .other:
+            return L10n.projectName("Other")
+        case .app, .project, .docker, .custom:
+            return group.projectName
+        }
+    }
+
     @ViewBuilder
     private func projectSection(_ group: ProjectGroup) -> some View {
-        let isOther = group.projectName == "Other"
+        let isOther = group.kind == .other || group.kind == .unclassified || group.projectName == "Other"
+        // System/Homebrew groups aggregate unrelated daemons; never offer a one-click
+        // mass kill for them. Roles are a read-only view as well.
+        let canStop = !isOther && ![.role, .system, .homebrew].contains(group.kind) && !group.entries.isEmpty
+        let title = groupTitle(group)
         let isKilling = group.entries.contains { monitor.killingPIDs.contains($0.entry.pid) }
+        let isCollapsed = monitor.isGroupCollapsed(group)
         // Inspecting only the first entry is sound because `ProjectDetector`
         // keys Docker projects on `docker:<containerID>` — every entry in a
         // single `ProjectGroup` therefore shares the same `dockerContainerID`.
@@ -351,23 +373,33 @@ struct MenuContentView: View {
         VStack(alignment: .leading, spacing: 6) {
             // Project header — cleaner, more breathing room
             HStack(spacing: 8) {
-                if isOther {
-                    Image(systemName: isOtherCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 12)
-                        .animation(.easeInOut(duration: 0.15), value: isOtherCollapsed)
-                }
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 12)
+                    .animation(.easeInOut(duration: 0.15), value: isCollapsed)
+                    .help(L10n.text(isCollapsed ? "grouping.expandHelp" : "grouping.collapseHelp"))
 
                 if isDocker {
                     Image("DockerLogo")
                         .resizable()
                         .scaledToFit()
                         .frame(width: 17, height: 17)
-                        .help("Docker container")
+                        .help(L10n.text("common.dockerContainer"))
+                } else if let bundlePath = group.bundlePath, group.kind == .app {
+                    // Real icon of the owning app (also covers CLI helpers launched by it).
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: bundlePath))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 17, height: 17)
+                } else if let icon = groupIcon(group.kind) {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 17, height: 17)
                 }
 
-                Text(group.projectName)
+                Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(isOther ? .secondary : .primary)
 
@@ -378,9 +410,24 @@ struct MenuContentView: View {
                     .padding(.vertical, 1)
                     .background(Color.secondary.opacity(0.10), in: Capsule())
 
+                if group.kind == .custom, let id = group.customListID,
+                   let list = monitor.settings.customLists.first(where: { $0.id == id }) {
+                    Button {
+                        monitor.promptDeleteCustomList(list)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .help(L10n.text("row.membershipDelete"))
+                }
+
                 Spacer()
 
-                if !isOther {
+                if canStop {
                     if isKilling {
                         ProgressView()
                             .controlSize(.small)
@@ -390,8 +437,9 @@ struct MenuContentView: View {
                             icon: "power.circle.fill",
                             color: .red.opacity(0.85),
                             size: .system(size: 16),
-                            help: "Stop all processes in \(group.projectName) (snapshots saved for restart)"
+                            help: L10n.text("main.stopProjectHelp", ["project": title])
                         ) {
+                            guard monitor.confirmStopProjectIfNeeded(group) else { return }
                             Task { await monitor.stopProject(group) }
                         }
                     }
@@ -400,15 +448,13 @@ struct MenuContentView: View {
             .padding(.vertical, 2)
             .contentShape(Rectangle())
             .onTapGesture {
-                if isOther {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        isOtherCollapsed.toggle()
-                    }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    monitor.toggleGroupCollapsed(group)
                 }
             }
 
             // Port entries
-            if !isOther || !isOtherCollapsed {
+            if !isCollapsed {
                 VStack(spacing: 6) {
                     ForEach(group.entries) { display in
                         portRow(display)
@@ -416,6 +462,19 @@ struct MenuContentView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func groupIcon(_ kind: PortGroupKind) -> String? {
+        switch kind {
+        case .app: return "app.fill"
+        case .project: return "folder.fill"
+        case .docker: return nil
+        case .homebrew: return "mug.fill"
+        case .system: return "gearshape.fill"
+        case .other, .unclassified: return nil
+        case .role: return "tag.fill"
+        case .custom: return "list.bullet"
         }
     }
 
@@ -445,13 +504,13 @@ struct MenuContentView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "trash")
                             .font(.system(size: 9))
-                        Text("Clear")
+                        Text(L10n.text("common.clear"))
                             .font(.system(size: 10))
                     }
                     .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.borderless)
-                .help("Forget all recently stopped snapshots")
+                .help(L10n.text("main.clearHistoryHelp"))
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -482,10 +541,10 @@ struct MenuContentView: View {
                         .scaledToFit()
                         .frame(width: 17, height: 17)
                         .opacity(0.7)
-                        .help("Docker container")
+                        .help(L10n.text("common.dockerContainer"))
                 }
 
-                Text(group.projectName)
+                Text(L10n.projectName(group.projectName))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.secondary)
 
@@ -507,7 +566,10 @@ struct MenuContentView: View {
                         icon: "play.circle.fill",
                         color: .green.opacity(0.95),
                         size: .system(size: 16),
-                        help: "Restart all \(group.snapshots.count) process\(group.snapshots.count == 1 ? "" : "es") in \(group.projectName)"
+                        help: L10n.text(
+                            group.snapshots.count == 1 ? "main.restartProjectHelp.one" : "main.restartProjectHelp.other",
+                            ["count": "\(group.snapshots.count)", "project": L10n.projectName(group.projectName)]
+                        )
                     ) {
                         let key = group.projectKey
                         Task { await monitor.startProject(projectKey: key) }
@@ -547,9 +609,12 @@ struct MenuContentView: View {
             isConflict: monitor.conflictPorts.contains(display.entry.port),
             isPendingConfirmation: isPending,
             isIgnored: display.isIgnored,
+            isShared: monitor.isSharedService(display),
+            membershipOptions: monitor.membershipOptions(for: display),
+            hasManualMembership: monitor.hasManualMembership(display),
             settings: monitor.settings,
             onKill: {
-                if display.entry.projectName == "Other" {
+                if display.entry.projectName == "Other" || monitor.isSharedService(display) {
                     monitor.pendingKillConfirmation = display
                 } else {
                     Task { await monitor.stopPort(display) }
@@ -575,6 +640,21 @@ struct MenuContentView: View {
             onUnignore: {
                 let name = display.entry.processName
                 Task { await monitor.unignoreProcess(named: name) }
+            },
+            onToggleMembership: { groupID in
+                monitor.toggleMembership(groupID: groupID, for: display)
+            },
+            onResetMembership: {
+                monitor.resetMembership(for: display)
+            },
+            onCreateCustomList: {
+                monitor.promptCreateCustomList(assigning: display)
+            },
+            onSetRole: { role in
+                monitor.setManualRole(role, for: display)
+            },
+            onResetRole: {
+                monitor.setManualRole(nil, for: display)
             }
         )
     }
@@ -728,7 +808,7 @@ struct StoppedRowView: View {
                     .foregroundStyle(.green)
             }
             .buttonStyle(.borderless)
-            .help("Launch: \(snap.commandSummary)\nin \(snap.shortCwd)")
+            .help(L10n.text("stopped.launchHelp", ["command": snap.commandSummary, "cwd": snap.shortCwd]))
 
             Button(action: onForget) {
                 Image(systemName: "xmark")
@@ -737,7 +817,7 @@ struct StoppedRowView: View {
                     .frame(width: 14, height: 14)
             }
             .buttonStyle(.borderless)
-            .help("Forget this snapshot")
+            .help(L10n.text("stopped.forgetHelp"))
         }
     }
 }
@@ -767,7 +847,7 @@ enum StoppedRowStyle {
         HStack(spacing: 3) {
             Image(systemName: icon)
                 .font(.system(size: 9))
-            Text(label.uppercased())
+            Text(L10n.roleName(label).uppercased())
                 .font(.system(size: 9, weight: .bold))
                 .tracking(0.3)
         }

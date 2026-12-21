@@ -93,6 +93,51 @@ final class AppSettings {
         didSet { UserDefaults.standard.set(showIgnored, forKey: "showIgnored") }
     }
 
+    /// Popover grouping mode: by source (default) or by role for upstream compatibility.
+    var listDisplayMode: PortListDisplayMode {
+        didSet { UserDefaults.standard.set(listDisplayMode.rawValue, forKey: "listDisplayMode") }
+    }
+
+    /// Ordering of the list sections.
+    var groupSortMode: PortGroupSortMode {
+        didSet { UserDefaults.standard.set(groupSortMode.rawValue, forKey: "groupSortMode") }
+    }
+
+    /// Group IDs the user has collapsed. New groups start expanded.
+    var collapsedGroups: [String] {
+        didSet { UserDefaults.standard.set(collapsedGroups, forKey: "collapsedGroups") }
+    }
+
+    /// Manual list memberships per service (see `PortGrouping.serviceKey`). A missing
+    /// entry means automatic attribution; a present entry overrides it and may list
+    /// several destinations so one listener can be shared across lists.
+    var manualMemberships: [String: [String]] {
+        didSet {
+            if let data = try? JSONEncoder().encode(manualMemberships) {
+                UserDefaults.standard.set(data, forKey: "manualMemberships")
+            }
+        }
+    }
+
+    /// User-created lists for the source view. Remembered by stable UUID.
+    var customLists: [PortCustomList] {
+        didSet {
+            if let data = try? JSONEncoder().encode(customLists) {
+                UserDefaults.standard.set(data, forKey: "customLists")
+            }
+        }
+    }
+
+    /// Explicit role per service (same stable key as manual memberships), used
+    /// by the role view when the automatic keyword guess is not wanted.
+    var manualRoles: [String: String] {
+        didSet {
+            if let data = try? JSONEncoder().encode(manualRoles) {
+                UserDefaults.standard.set(data, forKey: "manualRoles")
+            }
+        }
+    }
+
     // MARK: - Relaunch tuning
 
     /// How long `PortMonitor.startSnapshot`/`startProject` poll for a restarted port
@@ -139,6 +184,7 @@ final class AppSettings {
             "snapshotTTLMinutes": 60, // 1 hour — use the "Keep forever" toggle for indefinite retention
             "historyEnabled": true,
             "showIgnored": false,
+            "listDisplayMode": PortListDisplayMode.byApp.rawValue,
         ])
 
         self.cpuThreshold = defaults.double(forKey: "cpuThreshold")
@@ -156,6 +202,29 @@ final class AppSettings {
         self.snapshotTTLMinutes = defaults.integer(forKey: "snapshotTTLMinutes")
         self.historyEnabled = defaults.bool(forKey: "historyEnabled")
         self.showIgnored = defaults.bool(forKey: "showIgnored")
+        self.listDisplayMode = PortListDisplayMode(rawValue: defaults.string(forKey: "listDisplayMode") ?? "") ?? .byApp
+        self.groupSortMode = PortGroupSortMode(rawValue: defaults.string(forKey: "groupSortMode") ?? "") ?? .automatic
+        // "Other" used to be collapsed by default; keep that until the user opens it.
+        let storedCollapsed = defaults.stringArray(forKey: "collapsedGroups")
+        self.collapsedGroups = storedCollapsed ?? ["other:Other", "role:\(PortGrouping.roleUnclassified)"]
+        if let data = defaults.data(forKey: "manualMemberships"),
+           let decoded = try? JSONDecoder().decode([String: [String]].self, from: data) {
+            self.manualMemberships = decoded
+        } else {
+            self.manualMemberships = [:]
+        }
+        if let data = defaults.data(forKey: "customLists"),
+           let decoded = try? JSONDecoder().decode([PortCustomList].self, from: data) {
+            self.customLists = decoded
+        } else {
+            self.customLists = []
+        }
+        if let data = defaults.data(forKey: "manualRoles"),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            self.manualRoles = decoded
+        } else {
+            self.manualRoles = [:]
+        }
     }
 
     /// UserDefaults flag set once the legacy TTL migration has run (successfully or not).
@@ -197,5 +266,13 @@ final class AppSettings {
         snapshotTTLMinutes = 60 // 1 hour — use the "Keep forever" toggle for indefinite retention
         historyEnabled = true
         showIgnored = false
+        listDisplayMode = .byApp
+        groupSortMode = .automatic
+        collapsedGroups = ["other:Other", "role:\(PortGrouping.roleUnclassified)"]
+        manualMemberships = [:]
+        customLists = []
+        manualRoles = [:]
+        LoginItemController.shared.disableSilently()
+        LanguageSettings.shared.resetToDefault()
     }
 }
