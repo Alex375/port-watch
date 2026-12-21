@@ -1,0 +1,184 @@
+import Foundation
+import Observation
+
+enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case simplifiedChinese = "zh-Hans"
+    case english = "en"
+
+    var id: String { rawValue }
+}
+
+enum ResolvedLanguage: String, Sendable {
+    case simplifiedChinese = "zh-Hans"
+    case english = "en"
+
+    var locale: Locale { Locale(identifier: rawValue) }
+}
+
+enum L10n {
+    static let preferenceKey = "appLanguage"
+
+    private final class BundleCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var bundles: [String: Bundle] = [:]
+
+        func bundle(root: Bundle, language: ResolvedLanguage) -> Bundle {
+            let key = root.bundlePath + "|" + language.rawValue
+            lock.lock()
+            defer { lock.unlock() }
+            if let cached = bundles[key] { return cached }
+            let url = root.url(forResource: language.rawValue, withExtension: "lproj")
+            let resolved = url.flatMap(Bundle.init(url:)) ?? root
+            bundles[key] = resolved
+            return resolved
+        }
+    }
+
+    private static let bundleCache = BundleCache()
+
+    nonisolated static func resolve(
+        preference: AppLanguage,
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) -> ResolvedLanguage {
+        switch preference {
+        case .simplifiedChinese:
+            return .simplifiedChinese
+        case .english:
+            return .english
+        case .system:
+            for identifier in preferredLanguages {
+                let lowercased = identifier.lowercased()
+                if lowercased.hasPrefix("zh") { return .simplifiedChinese }
+                if lowercased.hasPrefix("en") { return .english }
+            }
+            return .english
+        }
+    }
+
+    nonisolated static func currentLanguage(
+        defaults: UserDefaults = .standard,
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) -> ResolvedLanguage {
+        let raw = defaults.string(forKey: preferenceKey) ?? AppLanguage.system.rawValue
+        let preference = AppLanguage(rawValue: raw) ?? .system
+        return resolve(preference: preference, preferredLanguages: preferredLanguages)
+    }
+
+    nonisolated static func rawString(
+        _ key: String,
+        language: ResolvedLanguage,
+        bundle root: Bundle = .main
+    ) -> String {
+        let bundle = bundleCache.bundle(root: root, language: language)
+        let value = bundle.localizedString(forKey: key, value: nil, table: "Localizable")
+        if value != key || language == .english { return value }
+
+        let fallbackBundle = bundleCache.bundle(root: root, language: .english)
+        let fallback = fallbackBundle.localizedString(forKey: key, value: nil, table: "Localizable")
+        return fallback != key ? fallback : value
+    }
+
+    nonisolated static func text(
+        _ key: String,
+        _ values: [String: String] = [:],
+        language: ResolvedLanguage? = nil,
+        bundle: Bundle = .main,
+        defaults: UserDefaults = .standard
+    ) -> String {
+        let resolved = language ?? currentLanguage(defaults: defaults)
+        let template = rawString(key, language: resolved, bundle: bundle)
+        guard !values.isEmpty else { return template }
+        return render(template, values: values)
+    }
+
+    private nonisolated static func render(_ template: String, values: [String: String]) -> String {
+        var output = ""
+        var cursor = template.startIndex
+        while cursor < template.endIndex {
+            guard let open = template[cursor...].firstIndex(of: "{") else {
+                output += template[cursor...]
+                break
+            }
+            output += template[cursor..<open]
+            let nameStart = template.index(after: open)
+            guard let close = template[nameStart...].firstIndex(of: "}") else {
+                output += template[open...]
+                break
+            }
+            let name = String(template[nameStart..<close])
+            if let value = values[name] {
+                output += value
+            } else {
+                output += template[open...close]
+            }
+            cursor = template.index(after: close)
+        }
+        return output
+    }
+
+    nonisolated static func roleName(
+        _ raw: String,
+        language: ResolvedLanguage? = nil,
+        bundle: Bundle = .main
+    ) -> String {
+        let key: String
+        switch raw {
+        case "Front": key = "role.front"
+        case "Back": key = "role.back"
+        case "DB": key = "role.db"
+        case "Cache": key = "role.cache"
+        case "MCP": key = "role.mcp"
+        case "Claude": key = "role.claude"
+        default: return raw
+        }
+        return text(key, language: language, bundle: bundle)
+    }
+
+    nonisolated static func projectName(
+        _ raw: String,
+        language: ResolvedLanguage? = nil,
+        bundle: Bundle = .main
+    ) -> String {
+        raw == "Other" ? text("project.other", language: language, bundle: bundle) : raw
+    }
+
+    nonisolated static func timeString(_ date: Date, language: ResolvedLanguage? = nil) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = (language ?? currentLanguage()).locale
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        return formatter.string(from: date)
+    }
+}
+
+@MainActor
+@Observable
+final class LanguageSettings {
+    static let shared = LanguageSettings()
+
+    var preference: AppLanguage {
+        didSet {
+            guard preference != oldValue else { return }
+            defaults.set(preference.rawValue, forKey: L10n.preferenceKey)
+        }
+    }
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let preferredLanguages: [String]
+
+    var effectiveLanguage: ResolvedLanguage {
+        L10n.resolve(preference: preference, preferredLanguages: preferredLanguages)
+    }
+
+    init(defaults: UserDefaults = .standard, preferredLanguages: [String] = Locale.preferredLanguages) {
+        self.defaults = defaults
+        self.preferredLanguages = preferredLanguages
+        let raw = defaults.string(forKey: L10n.preferenceKey) ?? AppLanguage.system.rawValue
+        self.preference = AppLanguage(rawValue: raw) ?? .system
+    }
+
+    func resetToSystem() {
+        preference = .system
+    }
+}

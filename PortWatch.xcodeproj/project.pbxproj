@@ -22,6 +22,8 @@
 		A1000010 /* LaunchSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000010 /* LaunchSnapshot.swift */; };
 		A1000011 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000011 /* SnapshotStore.swift */; };
 		A1000012 /* ProcessLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000012 /* ProcessLauncher.swift */; };
+		A1000013 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000013 /* Localization.swift */; };
+		A1000014 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = A7000007 /* Localizable.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -53,6 +55,9 @@
 		A2000010 /* LaunchSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchSnapshot.swift; sourceTree = "<group>"; };
 		A2000011 /* SnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotStore.swift; sourceTree = "<group>"; };
 		A2000012 /* ProcessLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessLauncher.swift; sourceTree = "<group>"; };
+		A2000013 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
+		A2000014 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		A2000015 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -87,6 +92,7 @@
 			children = (
 				A2000003 /* Info.plist */,
 				A200000D /* Assets.xcassets */,
+				A7000006 /* Resources */,
 				A7000005 /* Sources */,
 			);
 			path = PortWatch;
@@ -125,8 +131,17 @@
 				A2000010 /* LaunchSnapshot.swift */,
 				A2000011 /* SnapshotStore.swift */,
 				A2000012 /* ProcessLauncher.swift */,
+				A2000013 /* Localization.swift */,
 			);
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		A7000006 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A7000007 /* Localizable.strings */,
+			);
+			path = Resources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -137,6 +152,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A100000A /* Assets.xcassets in Resources */,
+				A1000014 /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -191,6 +207,7 @@
 			knownRegions = (
 				en,
 				Base,
+				"zh-Hans",
 			);
 			mainGroup = A7000001;
 			productRefGroup = A7000004 /* Products */;
@@ -221,6 +238,7 @@
 				A1000010 /* LaunchSnapshot.swift in Sources */,
 				A1000011 /* SnapshotStore.swift in Sources */,
 				A1000012 /* ProcessLauncher.swift in Sources */,
+				A1000013 /* Localization.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -241,6 +259,18 @@
 			targetProxy = A5000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		A7000007 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				A2000014 /* en */,
+				A2000015 /* zh-Hans */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		A9000002 /* Debug */ = {
