@@ -59,16 +59,18 @@ struct LaunchSnapshot: Codable, Sendable, Identifiable, Equatable {
     }
 
     /// Human-friendly "5 min ago" / "2 h ago" / "just now".
-    var capturedAgo: String {
+    var capturedAgo: String { capturedAgo(in: nil) }
+
+    func capturedAgo(in language: ResolvedLanguage?, bundle: Bundle = .main) -> String {
         let seconds = Int(Date().timeIntervalSince(capturedAt))
-        if seconds < 10 { return "just now" }
-        if seconds < 60 { return "\(seconds)s ago" }
+        if seconds < 10 { return L10n.text("relative.justNow", language: language, bundle: bundle) }
+        if seconds < 60 { return L10n.text("relative.secondsAgo", ["value": "\(seconds)"], language: language, bundle: bundle) }
         let minutes = seconds / 60
-        if minutes < 60 { return "\(minutes) min ago" }
+        if minutes < 60 { return L10n.text("relative.minutesAgo", ["value": "\(minutes)"], language: language, bundle: bundle) }
         let hours = minutes / 60
-        if hours < 24 { return "\(hours) h ago" }
+        if hours < 24 { return L10n.text("relative.hoursAgo", ["value": "\(hours)"], language: language, bundle: bundle) }
         let days = hours / 24
-        return "\(days) d ago"
+        return L10n.text("relative.daysAgo", ["value": "\(days)"], language: language, bundle: bundle)
     }
 }
 

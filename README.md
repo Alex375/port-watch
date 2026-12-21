@@ -167,6 +167,7 @@ Inline, no separate window. Everything persists to `UserDefaults`.
 - Role detection keywords (editable tag chips)
 - **Ignored processes** list (editable tag chips) + **Show in popover** toggle (⌘I shortcut)
 - **Restart history** — enable/disable + retention (1 min – 30 d, or *Keep forever*) + Clear all snapshots
+- **Interface language** — 简体中文 / English; defaults to the system language (Chinese systems start in 简体中文, everything else in English)
 - Version info + **one-click update checker**
 - Reset to defaults / Uninstall
 

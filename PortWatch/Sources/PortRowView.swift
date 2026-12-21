@@ -127,20 +127,20 @@ struct PortRowView: View {
     @ViewBuilder
     private var rowContextMenu: some View {
         Button(action: onOpen) {
-            Label("Open \(display.entry.localhostURLString)", systemImage: "globe")
+            Label(L10n.text("row.openURL", ["url": display.entry.localhostURLString]), systemImage: "globe")
         }
         Button(action: copyURL) {
-            Label("Copy URL", systemImage: "doc.on.doc")
+            Label(L10n.text("row.copyURL"), systemImage: "doc.on.doc")
         }
 
         // Filesystem actions only make sense when we captured a working directory.
         if !display.entry.cwd.isEmpty {
             Divider()
             Button(action: revealInFinder) {
-                Label("Reveal in Finder", systemImage: "folder")
+                Label(L10n.text("row.revealInFinder"), systemImage: "folder")
             }
             Button(action: openInTerminal) {
-                Label("Open in Terminal", systemImage: "terminal")
+                Label(L10n.text("row.openInTerminal"), systemImage: "terminal")
             }
         }
 
@@ -148,22 +148,22 @@ struct PortRowView: View {
 
         if isIgnored {
             Button(action: onUnignore) {
-                Label("Stop ignoring “\(display.entry.processName)”", systemImage: "eye")
+                Label(L10n.text("row.stopIgnoring", ["process": display.entry.processName]), systemImage: "eye")
             }
         } else {
             Button(action: onIgnore) {
-                Label("Ignore “\(display.entry.processName)”", systemImage: "eye.slash")
+                Label(L10n.text("row.ignore", ["process": display.entry.processName]), systemImage: "eye.slash")
             }
         }
 
         Divider()
 
-        detailSection("Command", fullCommand)
+        detailSection(L10n.text("row.detail.command"), fullCommand)
         if !display.entry.cwd.isEmpty {
-            detailSection("Working directory", display.entry.cwd)
+            detailSection(L10n.text("row.detail.cwd"), display.entry.cwd)
         }
         if !display.entry.processPath.isEmpty {
-            detailSection("Executable", display.entry.processPath)
+            detailSection(L10n.text("row.detail.executable"), display.entry.processPath)
         }
     }
 
@@ -188,7 +188,7 @@ struct PortRowView: View {
                 Text(line)
             }
             if capped.overflow > 0 {
-                Text("… +\(capped.overflow) more lines")
+                Text(L10n.text("row.moreLines", ["count": "\(capped.overflow)"]))
             }
         }
     }
@@ -313,7 +313,7 @@ struct PortRowView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Color.secondary.opacity(0.10), in: Capsule())
-                .help("Git worktree: \(wtName)")
+                .help(L10n.text("row.worktreeHelp", ["name": wtName]))
             }
 
             Spacer(minLength: 6)
@@ -359,7 +359,7 @@ struct PortRowView: View {
                     .foregroundStyle(.blue)
             }
             .buttonStyle(.borderless)
-            .help("Open \(display.entry.localhostURLString)")
+            .help(L10n.text("row.openURL", ["url": display.entry.localhostURLString]))
 
             if isKilling {
                 ProgressView()
@@ -372,7 +372,7 @@ struct PortRowView: View {
                         .foregroundStyle(.red)
                 }
                 .buttonStyle(.borderless)
-                .help("Stop \(display.entry.processName) (PID \(display.entry.pid)) — snapshot saved for restart")
+                .help(L10n.text("row.stopHelp", ["process": display.entry.processName, "pid": "\(display.entry.pid)"]))
             }
         }
     }
@@ -388,7 +388,7 @@ struct PortRowView: View {
                     .foregroundStyle(.primary.opacity(0.85))
                 Text("·")
                     .foregroundStyle(.tertiary)
-                Text("PID \(display.entry.pid)")
+                Text(L10n.text("row.pid", ["pid": "\(display.entry.pid)"]))
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
@@ -419,19 +419,19 @@ struct PortRowView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 10))
                     .foregroundStyle(.orange)
-                Text("Unidentified process — killing it may affect your system.")
+                Text(L10n.text("row.unidentifiedWarning"))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 Spacer()
-                Button("Cancel", action: onCancelKill)
+                Button(L10n.text("common.cancel"), action: onCancelKill)
                     .buttonStyle(.borderless)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                 Button(action: onConfirmKill) {
-                    Text("Kill process")
+                    Text(L10n.text("row.killProcess"))
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
@@ -462,22 +462,30 @@ struct PortRowView: View {
     private var warningRow: some View {
         HStack(spacing: 6) {
             if isConflict {
-                warningPill(icon: "arrow.triangle.branch", text: "conflict", color: .secondary)
+                warningPill(icon: "arrow.triangle.branch", text: L10n.text("row.conflict"), color: .secondary)
             }
             if isZombie {
-                warningPill(icon: "xmark.seal.fill", text: "ZOMBIE", color: .red)
+                warningPill(icon: "xmark.seal.fill", text: L10n.text("row.zombie"), color: .red)
             }
             if let cpu = display.cpuPercent, cpu > cpuThresholdForRow {
-                warningPill(icon: "cpu", text: String(format: "%.0f%% CPU", cpu), color: .orange)
+                let percent = String(format: "%.0f", cpu)
+                warningPill(icon: "cpu", text: L10n.text("row.cpuValue", ["percent": percent]), color: .orange)
                     .help(isFleet
-                          ? "Total CPU across master + \(display.workerCount) workers"
-                          : "CPU usage")
+                          ? L10n.text(
+                                display.workerCount == 1 ? "row.cpuFleetHelp.one" : "row.cpuFleetHelp.other",
+                                ["workers": "\(display.workerCount)"]
+                            )
+                          : L10n.text("row.cpuUsageHelp"))
             }
             if ramOver {
-                warningPill(icon: "memorychip", text: String(format: "%.0f MB", display.memoryMB), color: .orange)
+                let memory = String(format: "%.0f", display.memoryMB)
+                warningPill(icon: "memorychip", text: L10n.text("row.memoryValue", ["value": memory]), color: .orange)
                     .help(isFleet
-                          ? "Total RAM across master + \(display.workerCount) workers"
-                          : "Resident memory")
+                          ? L10n.text(
+                                display.workerCount == 1 ? "row.ramFleetHelp.one" : "row.ramFleetHelp.other",
+                                ["workers": "\(display.workerCount)"]
+                            )
+                          : L10n.text("row.ramHelp"))
             }
             Spacer()
         }
@@ -496,7 +504,10 @@ struct PortRowView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(Color.secondary.opacity(0.12), in: Capsule())
-        .help("Master + \(display.workerCount) worker process\(display.workerCount == 1 ? "" : "es") sharing this socket")
+        .help(L10n.text(
+            display.workerCount == 1 ? "row.fleetHelp.one" : "row.fleetHelp.other",
+            ["workers": "\(display.workerCount)"]
+        ))
     }
 
     // MARK: - Ignored pill
@@ -505,14 +516,14 @@ struct PortRowView: View {
         HStack(spacing: 3) {
             Image(systemName: "eye.slash")
                 .font(.system(size: 8))
-            Text("ignored")
+            Text(L10n.text("row.ignored"))
                 .font(.system(size: 9, weight: .medium))
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(Color.secondary.opacity(0.12), in: Capsule())
-        .help("This process is in the ignored list. It would normally be hidden, and CPU/zombie sampling is skipped for it.")
+        .help(L10n.text("row.ignoredHelp"))
     }
 
     // MARK: - Reusable bits
@@ -521,7 +532,7 @@ struct PortRowView: View {
         HStack(spacing: 3) {
             roleIconView(icon: icon, size: 9)
             if label != "Claude" {
-                Text(label.uppercased())
+                Text(L10n.roleName(label).uppercased())
                     .font(.system(size: 9, weight: .bold))
                     .tracking(0.3)
             }

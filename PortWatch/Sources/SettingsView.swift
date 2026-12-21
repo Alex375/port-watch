@@ -23,6 +23,7 @@ struct SettingsView: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    languageSection
                     monitoringSection
                     notificationsSection
                     detectionSection
@@ -48,7 +49,7 @@ struct SettingsView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 11, weight: .semibold))
-                    Text("Back")
+                    Text(L10n.text("common.back"))
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
@@ -60,7 +61,7 @@ struct SettingsView: View {
 
             Spacer()
 
-            Text("Settings")
+            Text(L10n.text("common.settings"))
                 .font(.system(size: 13, weight: .semibold))
 
             Spacer()
@@ -77,12 +78,34 @@ struct SettingsView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
+    // MARK: - Language
+
+    private var languageSection: some View {
+        settingsSection(icon: "globe", title: L10n.text("settings.language"), color: .blue) {
+            Text(L10n.text("settings.languageCaption"))
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Picker("", selection: Binding(
+                get: { LanguageSettings.shared.preference },
+                set: { LanguageSettings.shared.preference = $0 }
+            )) {
+                Text(L10n.text("language.simplifiedChinese")).tag(AppLanguage.simplifiedChinese)
+                Text(L10n.text("language.english")).tag(AppLanguage.english)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+            .labelsHidden()
+        }
+    }
+
     // MARK: - Monitoring
 
     private var monitoringSection: some View {
-        settingsSection(icon: "speedometer", title: "Monitoring", color: .orange) {
+        settingsSection(icon: "speedometer", title: L10n.text("settings.monitoring"), color: .orange) {
             sliderRow(
-                label: "CPU alert",
+                label: L10n.text("settings.cpuAlert"),
                 value: $settings.cpuThreshold,
                 range: 10...100,
                 step: 10,
@@ -90,7 +113,7 @@ struct SettingsView: View {
                 valueWidth: 42
             )
             sliderRow(
-                label: "RAM alert",
+                label: L10n.text("settings.ramAlert"),
                 value: $settings.ramThresholdMB,
                 range: 100...2000,
                 step: 100,
@@ -98,12 +121,12 @@ struct SettingsView: View {
                 valueWidth: 58
             )
             sliderRow(
-                label: "Refresh every",
+                label: L10n.text("settings.refreshEvery"),
                 value: $settings.refreshInterval,
                 range: 3...30,
                 step: 1,
-                format: { "\(Int($0))s" },
-                valueWidth: 32
+                format: { L10n.text("settings.secondsShort", ["value": "\(Int($0))"]) },
+                valueWidth: 48
             )
         }
     }
@@ -111,16 +134,16 @@ struct SettingsView: View {
     // MARK: - Notifications
 
     private var notificationsSection: some View {
-        settingsSection(icon: "bell.badge", title: "Notifications", color: .blue) {
+        settingsSection(icon: "bell.badge", title: L10n.text("settings.notifications"), color: .blue) {
             notificationPicker(
-                label: "New ports",
-                caption: "When a new TCP port starts listening",
+                label: L10n.text("settings.newPorts"),
+                caption: L10n.text("settings.newPortsCaption"),
                 selection: $settings.notifyNewPorts
             )
             Divider().padding(.vertical, 2)
             notificationPicker(
-                label: "Port conflicts",
-                caption: "When two processes fight for the same port",
+                label: L10n.text("settings.portConflicts"),
+                caption: L10n.text("settings.portConflictsCaption"),
                 selection: $settings.notifyConflicts
             )
         }
@@ -129,44 +152,45 @@ struct SettingsView: View {
     // MARK: - Detection
 
     private var detectionSection: some View {
-        settingsSection(icon: "tag", title: "Role detection keywords", color: .indigo) {
-            Text("Match against folder, process, and command line to tag ports with a role.")
+        settingsSection(icon: "tag", title: L10n.text("settings.roleDetection"), color: .indigo) {
+            Text(L10n.text("settings.roleDetectionIntro"))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
 
-            keywordRow(label: "Front", icon: "globe", color: Color(nsColor: .systemBlue), keywords: $settings.frontKeywords)
-            keywordRow(label: "Back", icon: "server.rack", color: Color(nsColor: .systemIndigo), keywords: $settings.backKeywords)
-            keywordRow(label: "DB folders", icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbKeywords)
-            keywordRow(label: "DB processes", icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbProcessNames)
-            keywordRow(label: "MCP", icon: "cpu", color: Color(nsColor: .systemPurple), keywords: $settings.mcpKeywords)
-            keywordRow(label: "Claude", icon: "ClaudeLogo", color: Color(red: 204/255, green: 124/255, blue: 94/255), keywords: $settings.claudeKeywords)
+            keywordRow(id: "front", label: L10n.roleName("Front"), icon: "globe", color: Color(nsColor: .systemBlue), keywords: $settings.frontKeywords)
+            keywordRow(id: "back", label: L10n.roleName("Back"), icon: "server.rack", color: Color(nsColor: .systemIndigo), keywords: $settings.backKeywords)
+            keywordRow(id: "dbFolders", label: L10n.text("settings.dbFolders"), icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbKeywords)
+            keywordRow(id: "dbProcesses", label: L10n.text("settings.dbProcesses"), icon: "externaldrive.fill", color: Color(nsColor: .systemBrown), keywords: $settings.dbProcessNames)
+            keywordRow(id: "mcp", label: L10n.roleName("MCP"), icon: "cpu", color: Color(nsColor: .systemPurple), keywords: $settings.mcpKeywords)
+            keywordRow(id: "claude", label: L10n.roleName("Claude"), icon: "ClaudeLogo", color: Color(red: 204/255, green: 124/255, blue: 94/255), keywords: $settings.claudeKeywords)
         }
     }
 
     // MARK: - Ignored processes (NEW)
 
     private var ignoredProcessesSection: some View {
-        settingsSection(icon: "eye.slash", title: "Ignored processes", color: .gray) {
-            Text("Process names listed here are hidden from PortWatch, even when they're listening on local ports. Useful for IDE/tool internals (Claude, Discord, PyCharm…) that open loopback servers for IPC.")
+        settingsSection(icon: "eye.slash", title: L10n.text("settings.ignoredProcesses"), color: .gray) {
+            Text(L10n.text("settings.ignoredProcessesIntro"))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             keywordRow(
-                label: "Ignore",
+                id: "ignored",
+                label: L10n.text("settings.ignoreLabel"),
                 icon: "eye.slash",
                 color: .gray,
                 keywords: $settings.ignoredProcesses,
-                hint: "process name (e.g. claude)"
+                hint: L10n.text("settings.ignoreHint")
             )
 
             Divider().opacity(0.4)
 
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Show ignored in popover")
+                    Text(L10n.text("settings.showIgnored"))
                         .font(.system(size: 11))
-                    Text("Toggle quickly with ⌘I from the popover.")
+                    Text(L10n.text("settings.showIgnoredCaption"))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -182,8 +206,8 @@ struct SettingsView: View {
     // MARK: - Restart history (TTL + clear)
 
     private var restartHistorySection: some View {
-        settingsSection(icon: "clock.arrow.circlepath", title: "Restart history", color: .green) {
-            Text("Stopped processes are remembered so you can relaunch them later.")
+        settingsSection(icon: "clock.arrow.circlepath", title: L10n.text("settings.restartHistory"), color: .green) {
+            Text(L10n.text("settings.restartHistoryIntro"))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -219,13 +243,13 @@ struct SettingsView: View {
                 Image(systemName: "timer")
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
-                Text("Retention")
+                Text(L10n.text("settings.retention"))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .textCase(.uppercase)
                     .tracking(0.4)
                 Spacer()
-                Text("Older snapshots are discarded.")
+                Text(L10n.text("settings.retentionCaption"))
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
             }
@@ -238,12 +262,12 @@ struct SettingsView: View {
     private var snapshotCountRow: some View {
         let count = snapshotStore.snapshots.count
         return HStack(spacing: 6) {
-            Text("\(count) snapshot\(count == 1 ? "" : "s") stored")
+            Text(L10n.text(count == 1 ? "settings.snapshotsStored.one" : "settings.snapshotsStored.other", ["count": "\(count)"]))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             Spacer()
             if showClearSnapshotsConfirm {
-                Button("Cancel") { showClearSnapshotsConfirm = false }
+                Button(L10n.text("common.cancel")) { showClearSnapshotsConfirm = false }
                     .buttonStyle(.borderless)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -251,7 +275,7 @@ struct SettingsView: View {
                     snapshotStore.clearAll()
                     showClearSnapshotsConfirm = false
                 } label: {
-                    Text("Clear all")
+                    Text(L10n.text("settings.clearAll"))
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
@@ -265,7 +289,7 @@ struct SettingsView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "trash")
                             .font(.system(size: 9))
-                        Text("Clear all")
+                        Text(L10n.text("settings.clearAll"))
                             .font(.system(size: 11))
                     }
                 }
@@ -301,7 +325,7 @@ struct SettingsView: View {
             }
         )
         return Toggle(isOn: binding) {
-            Text("Enable history")
+            Text(L10n.text("settings.enableHistory"))
                 .font(.system(size: 11))
         }
         .toggleStyle(.switch)
@@ -314,13 +338,13 @@ struct SettingsView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.system(size: 11))
-                Text("Disabling will clear all current snapshots. Continue?")
+                Text(L10n.text("settings.disableHistoryConfirm"))
                     .font(.system(size: 11, weight: .medium))
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
-                Button("Cancel") {
+                Button(L10n.text("common.cancel")) {
                     // Toggle binding already left `historyEnabled` untouched, so we just
                     // hide the banner.
                     showDisableHistoryConfirm = false
@@ -333,7 +357,7 @@ struct SettingsView: View {
                     settings.historyEnabled = false
                     showDisableHistoryConfirm = false
                 } label: {
-                    Text("Disable & clear")
+                    Text(L10n.text("settings.disableAndClear"))
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
@@ -393,7 +417,7 @@ struct SettingsView: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             Toggle(isOn: keepForeverBinding) {
-                Text("Keep forever")
+                Text(L10n.text("settings.keepForever"))
                     .font(.system(size: 11))
             }
             .toggleStyle(.switch)
@@ -401,13 +425,13 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Keep for")
+                    Text(L10n.text("settings.keepFor"))
                         .font(.system(size: 11))
                     Spacer()
                     Text(formatTTL(Double(keepForever ? lastFiniteTTLMinutes : settings.snapshotTTLMinutes)))
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
-                        .frame(width: 58, alignment: .trailing)
+                        .frame(width: 112, alignment: .trailing)
                 }
                 Slider(value: logBinding, in: logMin...logMax)
                     .controlSize(.mini)
@@ -442,24 +466,26 @@ struct SettingsView: View {
         return ((hours + 12) / 24) * 24 * 60
     }
 
-    /// Convert TTL minutes into a compact human-readable label: "5 min", "1h", "23h", "7d", "30d".
+    /// Convert TTL minutes into a localized label for the retention slider.
     private func formatTTL(_ minutes: Double) -> String {
         let m = Int(minutes)
-        if m < 60 { return "\(m) min" }
+        if m < 60 { return L10n.text("settings.ttl.minutes", ["value": "\(m)"]) }
         let hours = m / 60
         let minRem = m % 60
         if hours < 24 {
-            return minRem == 0 ? "\(hours)h" : "\(hours)h\(minRem)"
+            if minRem == 0 { return L10n.text("settings.ttl.hours", ["value": "\(hours)"]) }
+            return L10n.text("settings.ttl.hoursMinutes", ["hours": "\(hours)", "minutes": "\(minRem)"])
         }
         let days = hours / 24
         let hRem = hours % 24
-        return hRem == 0 ? "\(days)d" : "\(days)d\(hRem)h"
+        if hRem == 0 { return L10n.text("settings.ttl.days", ["value": "\(days)"]) }
+        return L10n.text("settings.ttl.daysHours", ["days": "\(days)", "hours": "\(hRem)"])
     }
 
     // MARK: - About
 
     private var aboutSection: some View {
-        settingsSection(icon: "info.circle", title: "About", color: .teal) {
+        settingsSection(icon: "info.circle", title: L10n.text("settings.about"), color: .teal) {
             HStack {
                 Text("PortWatch")
                     .font(.system(size: 12, weight: .medium))
@@ -470,7 +496,7 @@ struct SettingsView: View {
                 if updater.isChecking {
                     HStack(spacing: 4) {
                         ProgressView().controlSize(.mini)
-                        Text("Checking…")
+                        Text(L10n.text("settings.checking"))
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                     }
@@ -481,7 +507,7 @@ struct SettingsView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 9))
-                            Text("Check for update")
+                            Text(L10n.text("settings.checkForUpdate"))
                                 .font(.system(size: 11))
                         }
                     }
@@ -503,7 +529,7 @@ struct SettingsView: View {
                 Image(systemName: "arrow.down.circle.fill")
                     .foregroundStyle(.blue)
                     .font(.system(size: 11))
-                Text("v\(v) available")
+                Text(L10n.text("settings.versionAvailable", ["version": v]))
                     .font(.system(size: 11))
                     .foregroundStyle(.blue)
                 Spacer()
@@ -512,7 +538,7 @@ struct SettingsView: View {
                         .frame(width: 80)
                         .controlSize(.mini)
                 } else {
-                    Button("Install") {
+                    Button(L10n.text("settings.install")) {
                         Task { await updater.performUpdate() }
                     }
                     .font(.system(size: 11, weight: .semibold))
@@ -522,7 +548,7 @@ struct SettingsView: View {
                 }
             }
         } else if !updater.isChecking && updater.latestVersion != nil {
-            statusLine(icon: "checkmark.circle.fill", text: "Up to date", color: .green)
+            statusLine(icon: "checkmark.circle.fill", text: L10n.text("settings.upToDate"), color: .green)
         }
     }
 
@@ -544,7 +570,7 @@ struct SettingsView: View {
             Button {
                 settings.resetToDefaults()
             } label: {
-                Label("Reset all settings to defaults", systemImage: "arrow.counterclockwise")
+                Label(L10n.text("settings.resetAll"), systemImage: "arrow.counterclockwise")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -556,17 +582,17 @@ struct SettingsView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
                             .font(.system(size: 11))
-                        Text("Permanently remove PortWatch and all its data?")
+                        Text(L10n.text("settings.uninstallConfirm"))
                             .font(.system(size: 11, weight: .medium))
                     }
                     HStack {
                         Spacer()
-                        Button("Cancel") { showUninstallConfirm = false }
+                        Button(L10n.text("common.cancel")) { showUninstallConfirm = false }
                             .buttonStyle(.borderless)
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         Button(action: performUninstall) {
-                            Text("Uninstall")
+                            Text(L10n.text("settings.uninstallButton"))
                                 .font(.system(size: 11, weight: .semibold))
                         }
                         .buttonStyle(.borderedProminent)
@@ -584,7 +610,7 @@ struct SettingsView: View {
                 Button {
                     showUninstallConfirm = true
                 } label: {
-                    Label("Uninstall PortWatch…", systemImage: "trash")
+                    Label(L10n.text("settings.uninstallAction"), systemImage: "trash")
                         .font(.system(size: 11))
                         .foregroundStyle(.red)
                 }
@@ -658,9 +684,9 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Picker("", selection: selection) {
-                Text("Off").tag(0)
-                Text("Projects only").tag(1)
-                Text("All").tag(2)
+                Text(L10n.text("common.off")).tag(0)
+                Text(L10n.text("settings.projectsOnly")).tag(1)
+                Text(L10n.text("common.all")).tag(2)
             }
             .pickerStyle(.segmented)
             .controlSize(.mini)
@@ -675,11 +701,12 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func keywordRow(
+        id: String,
         label: String,
         icon: String,
         color: Color,
         keywords: Binding<[String]>,
-        hint: String = "add"
+        hint: String? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
@@ -698,7 +725,7 @@ struct SettingsView: View {
                         keywords.wrappedValue.removeAll { $0 == kw }
                     }
                 }
-                addTagField(label: label, keywords: keywords, hint: hint)
+                addTagField(id: id, keywords: keywords, hint: hint ?? L10n.text("settings.addKeywordHint"))
             }
         }
     }
@@ -736,19 +763,19 @@ struct SettingsView: View {
         }
     }
 
-    private func addTagField(label: String, keywords: Binding<[String]>, hint: String) -> some View {
+    private func addTagField(id: String, keywords: Binding<[String]>, hint: String) -> some View {
         HStack(spacing: 3) {
             Image(systemName: "plus")
                 .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(.tertiary)
             TextField(hint, text: Binding(
-                get: { newKeyword[label] ?? "" },
-                set: { newKeyword[label] = $0 }
+                get: { newKeyword[id] ?? "" },
+                set: { newKeyword[id] = $0 }
             ))
             .font(.system(size: 10))
             .textFieldStyle(.plain)
             .frame(minWidth: 60, idealWidth: 90, maxWidth: 120)
-            .onSubmit { commitKeyword(label: label, keywords: keywords) }
+            .onSubmit { commitKeyword(id: id, keywords: keywords) }
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
@@ -756,14 +783,14 @@ struct SettingsView: View {
         .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.2), lineWidth: 0.5))
     }
 
-    private func commitKeyword(label: String, keywords: Binding<[String]>) {
-        let val = (newKeyword[label] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+    private func commitKeyword(id: String, keywords: Binding<[String]>) {
+        let val = (newKeyword[id] ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         guard !val.isEmpty, !keywords.wrappedValue.contains(val) else {
-            newKeyword[label] = ""
+            newKeyword[id] = ""
             return
         }
         keywords.wrappedValue.append(val)
-        newKeyword[label] = ""
+        newKeyword[id] = ""
     }
 
     // MARK: - Uninstall
@@ -771,11 +798,13 @@ struct SettingsView: View {
     private func performUninstall() {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.portwatch.app"
 
         let paths = [
             "\(home)/Library/Application Support/PortWatch",
-            "\(home)/Library/Preferences/com.portwatch.plist",
-            "\(home)/Library/Caches/PortWatch",
+            "\(home)/Library/Preferences/\(bundleID).plist",
+            "\(home)/Library/Caches/\(bundleID)",
+            "\(home)/Library/HTTPStorages/\(bundleID)",
             "\(home)/Library/Logs/PortWatch",
         ]
 
@@ -783,9 +812,7 @@ struct SettingsView: View {
             try? fm.removeItem(atPath: path)
         }
 
-        if let bundleID = Bundle.main.bundleIdentifier {
-            UserDefaults.standard.removePersistentDomain(forName: bundleID)
-        }
+        UserDefaults.standard.removePersistentDomain(forName: bundleID)
 
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()

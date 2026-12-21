@@ -197,5 +197,6 @@ final class AppSettings {
         snapshotTTLMinutes = 60 // 1 hour — use the "Keep forever" toggle for indefinite retention
         historyEnabled = true
         showIgnored = false
+        LanguageSettings.shared.resetToDefault()
     }
 }
